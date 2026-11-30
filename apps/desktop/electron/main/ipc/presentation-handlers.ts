@@ -9,6 +9,7 @@ import {
   TakeLiveRequest,
   MultiVersionSlot,
   ScriptureReference,
+  formatBilingualReference,
 } from '@scripture-studio/shared-types';
 import { DatabaseClient, HistoryRepository, BibleRepository, ThemeRepository } from '@scripture-studio/database';
 import { findCanonicalBook } from '@scripture-studio/bible-engine';
@@ -129,9 +130,12 @@ export class PresentationController {
 
       const version = this.bibleRepo.getVersions().find((v) => v.id === req.versionId);
       const abbr = version?.abbreviation || 'KJV';
-      const refDisplay = `${chapterData.book.name} ${req.chapterNumber}:${start}${
-        end > start ? `-${end}` : ''
-      }`;
+      const refDisplay = formatBilingualReference(
+        chapterData.book.name,
+        req.chapterNumber,
+        start,
+        end
+      );
 
       let multiVersionSlots: MultiVersionSlot[] | undefined = undefined;
       let displayAbbr = abbr;
@@ -208,9 +212,13 @@ export class PresentationController {
     }
   }
 
-  takeLive(_req?: TakeLiveRequest): PresentationActionResponse {
+  takeLive(req?: TakeLiveRequest): PresentationActionResponse {
     if (!this.state.previewSlide) {
       return { success: false, newState: this.state, error: 'No preview slide staged' };
+    }
+
+    if (req?.themeId) {
+      this.state.activeThemeId = req.themeId;
     }
 
     this.state.liveSlide = { ...this.state.previewSlide };

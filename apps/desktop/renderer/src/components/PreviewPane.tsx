@@ -49,7 +49,7 @@ export default function PreviewPane({
     setDownloadSuccess(null);
     setSavedFilePath(null);
 
-    const safeRef = slide.referenceDisplay.replace(/[\s:]+/g, '_').replace(/[/\\?%*:|"<>]+/g, '_');
+    const safeRef = slide.referenceDisplay.replace(/[\s:]+/g, '_').replace(/[/\\?%*:|"<>•·]+/g, '_');
     const safeVer = slide.versionAbbreviation.replace(/[\s/]+/g, '_').replace(/[/\\?%*:|"<>]+/g, '_');
     const filename = `Scripture_${safeRef}_${safeVer}.png`;
 
@@ -173,24 +173,32 @@ export default function PreviewPane({
         />
       </div>
 
-      {/* Download Success Banner */}
+      {/* Download Success Toast (Bottom-Right Corner) */}
       {downloadSuccess && (
         <div
           style={{
-            padding: '0.45rem 0.65rem',
-            backgroundColor: 'rgba(16, 185, 129, 0.12)',
-            border: '1px solid rgba(16, 185, 129, 0.35)',
-            borderRadius: '6px',
-            fontSize: '0.76rem',
-            color: '#34D399',
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            padding: '0.65rem 1.25rem',
+            backgroundColor: '#065F46',
+            border: '1px solid #10B981',
+            borderRadius: '8px',
+            fontSize: '0.85rem',
+            fontWeight: 600,
+            color: '#ECFDF5',
+            boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
+            zIndex: 99999,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '0.5rem',
+            gap: '1rem',
+            maxWidth: '420px',
+            animation: 'fadeIn 0.2s ease',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', overflow: 'hidden' }}>
-            <MaterialIcon name="check_circle" size={16} color="#34D399" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', overflow: 'hidden' }}>
+            <MaterialIcon name="check_circle" size={18} color="#34D399" />
             <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
               Saved: {downloadSuccess}
             </span>
@@ -200,13 +208,13 @@ export default function PreviewPane({
               type="button"
               onClick={() => window.scriptureStudioApi.presentation.showItemInFolder!(savedFilePath)}
               style={{
-                background: 'none',
-                border: 'none',
-                color: '#6EE7B7',
-                textDecoration: 'underline',
+                background: 'rgba(255,255,255,0.15)',
+                border: '1px solid rgba(255,255,255,0.25)',
+                borderRadius: '4px',
+                color: '#ECFDF5',
                 cursor: 'pointer',
-                fontSize: '0.74rem',
-                padding: 0,
+                fontSize: '0.78rem',
+                padding: '0.2rem 0.5rem',
                 whiteSpace: 'nowrap',
                 fontWeight: 600,
               }}

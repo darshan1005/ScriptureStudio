@@ -1,6 +1,6 @@
 {
   "name": "scripture-studio-monorepo",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Scripture Studio — Independent BibleShow replacement for Windows",
   "author": "Scripture Studio Team",
@@ -25,4 +25,3 @@
     "vitest": "^3.0.0"
   }
 }
-

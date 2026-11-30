@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BibleVersionDto, SlideContentDto, ThemeDto } from '@scripture-studio/shared-types';
+import { BibleVersionDto, SlideContentDto, ThemeDto, DEFAULT_SANCTUARY_THEME } from '@scripture-studio/shared-types';
 import { MaterialIcon } from './MaterialIcon.js';
 import { ScriptureSlideCanvas } from './ScriptureSlideCanvas.js';
 
@@ -161,93 +161,141 @@ export const ThemeEditorWorkspace: React.FC<ThemeEditorWorkspaceProps> = ({
     loadThemes();
   }, []);
 
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const showSaveBanner = (msg: string) => {
+    setStatusMessage(msg);
+    setTimeout(() => setStatusMessage(null), 3500);
+  };
+
   const handleSaveTheme = async () => {
     if (!selectedTheme || !window.scriptureStudioApi) return;
     await window.scriptureStudioApi.themes.save({ theme: selectedTheme });
-    loadThemes();
+    await loadThemes();
     onThemeUpdated(selectedTheme);
+    showSaveBanner(`Theme "${selectedTheme.name}" saved offline successfully!`);
+  };
+
+  const handleDuplicateTheme = async () => {
+    if (!selectedTheme || !window.scriptureStudioApi) return;
+    const duplicated: ThemeDto = {
+      ...selectedTheme,
+      id: `theme_custom_${Date.now()}`,
+      name: `${selectedTheme.name} (Copy)`,
+      isDefault: false,
+      isSystem: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    await window.scriptureStudioApi.themes.save({ theme: duplicated });
+    await loadThemes();
+    setSelectedTheme(duplicated);
+    onThemeUpdated(duplicated);
+    showSaveBanner(`Saved new offline theme: "${duplicated.name}"`);
+  };
+
+  const handleExportTheme = () => {
+    if (!selectedTheme) return;
+    const exportPayload = {
+      ...selectedTheme,
+      exportedAt: new Date().toISOString(),
+      appVersion: '1.4.0',
+      type: 'scripture-studio-theme',
+    };
+    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(exportPayload, null, 2));
+    const dlAnchor = document.createElement('a');
+    dlAnchor.setAttribute('href', dataStr);
+    const safeName = selectedTheme.name.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+    dlAnchor.setAttribute('download', `${safeName}.scripture-theme.json`);
+    document.body.appendChild(dlAnchor);
+    dlAnchor.click();
+    dlAnchor.remove();
+    showSaveBanner(`Exported "${selectedTheme.name}" offline to file!`);
+  };
+
+  const handleImportTheme = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      try {
+        const text = evt.target?.result as string;
+        const parsed = JSON.parse(text);
+        if (!parsed.config || !parsed.config.typography || !parsed.config.background) {
+          alert('Invalid theme file format: missing typography or background configuration.');
+          return;
+        }
+        const importedTheme: ThemeDto = {
+          id: `theme_custom_${Date.now()}`,
+          name: parsed.name ? `${parsed.name} (Imported)` : 'Imported Custom Theme',
+          isDefault: false,
+          isSystem: false,
+          config: parsed.config,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        if (window.scriptureStudioApi) {
+          await window.scriptureStudioApi.themes.save({ theme: importedTheme });
+          await loadThemes();
+          setSelectedTheme(importedTheme);
+          onThemeUpdated(importedTheme);
+          showSaveBanner(`Theme "${importedTheme.name}" imported and saved offline!`);
+        }
+      } catch (err) {
+        alert('Failed to read theme file. Please ensure it is a valid JSON file.');
+      }
+      e.target.value = '';
+    };
+    reader.readAsText(file);
+  };
+
+  const handleDeleteTheme = async (themeToDelete: ThemeDto) => {
+    if (!window.scriptureStudioApi) return;
+    if (themeToDelete.isDefault) {
+      alert('Cannot delete the default presentation theme.');
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to delete the theme "${themeToDelete.name}"?`)) return;
+    await window.scriptureStudioApi.themes.delete(themeToDelete.id);
+    const updated = themes.filter((t) => t.id !== themeToDelete.id);
+    setThemes(updated);
+    if (selectedTheme?.id === themeToDelete.id) {
+      const fallback = updated[0] || null;
+      setSelectedTheme(fallback);
+      if (fallback) onThemeUpdated(fallback);
+    }
+    showSaveBanner(`Theme "${themeToDelete.name}" deleted.`);
   };
 
   const handleSetDefault = async () => {
     if (!selectedTheme || !window.scriptureStudioApi) return;
     await window.scriptureStudioApi.themes.setDefault(selectedTheme.id);
-    loadThemes();
+    await loadThemes();
     onThemeUpdated({ ...selectedTheme, isDefault: true });
+    showSaveBanner(`"${selectedTheme.name}" set as default presentation theme!`);
   };
 
-  const handleCreateTheme = () => {
+  const handleCreateTheme = async () => {
+    const baseConfig = selectedTheme?.config || DEFAULT_SANCTUARY_THEME.config;
     const newTheme: ThemeDto = {
-      id: `theme_${Date.now()}`,
-      name: 'New Worship Theme',
+      id: `theme_custom_${Date.now()}`,
+      name: `Custom Theme ${themes.length + 1}`,
       isDefault: false,
       isSystem: false,
-      config: {
-        typography: {
-          fontFamily: 'Segoe UI, Arial, sans-serif',
-          fontSizeRem: 3.5,
-          fontWeight: 700,
-          fontStyle: 'normal',
-          textDecoration: 'none',
-          lineHeight: 1.35,
-          letterSpacingPx: 0.5,
-          color: '#FFFFFF',
-          alignment: 'center',
-          transform: 'none',
-          referenceFontFamily: 'Segoe UI, Arial, sans-serif',
-          referenceFontSizeRem: 1.4,
-          referenceColor: '#F59E0B',
-          referenceWeight: 700,
-          referenceStyle: 'normal',
-          referenceDecoration: 'none',
-          referencePosition: 'above',
-        },
-        shadow: {
-          enabled: true,
-          color: 'rgba(0,0,0,0.85)',
-          blurPx: 10,
-          offsetX: 2,
-          offsetY: 4,
-        },
-        outline: {
-          enabled: true,
-          color: '#000000',
-          widthPx: 2,
-        },
-        glow: {
-          enabled: false,
-          color: '#F59E0B',
-          radiusPx: 12,
-        },
-        background: {
-          type: 'gradient',
-          gradient: {
-            type: 'linear',
-            directionDeg: 135,
-            stops: [
-              { color: '#09172C', offset: 0 },
-              { color: '#1B3254', offset: 100 },
-            ],
-          },
-        },
-        margins: {
-          topPercent: 8,
-          bottomPercent: 8,
-          leftPercent: 10,
-          rightPercent: 10,
-          paddingPercent: 3,
-          containerMaxWidthPercent: 92,
-          containerMaxHeightPercent: 88,
-        },
-        placement: {
-          mode: '16:9',
-          verticalAlign: 'center',
-        },
-      },
+      config: JSON.parse(JSON.stringify(baseConfig)),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
-    setSelectedTheme(newTheme);
+    if (window.scriptureStudioApi) {
+      await window.scriptureStudioApi.themes.save({ theme: newTheme });
+      await loadThemes();
+      setSelectedTheme(newTheme);
+      onThemeUpdated(newTheme);
+      showSaveBanner(`Created and saved "${newTheme.name}" offline!`);
+    } else {
+      setSelectedTheme(newTheme);
+    }
   };
 
   // Helper to compile live background CSS for preview (matches AudienceDisplayLayout exactly)
@@ -281,8 +329,36 @@ export const ThemeEditorWorkspace: React.FC<ThemeEditorWorkspaceProps> = ({
         borderRadius: '8px',
         border: '1px solid var(--border-color)',
         overflow: 'hidden',
+        position: 'relative',
       }}
     >
+      {/* Offline Operation Notification Banner (Bottom-Right Corner) */}
+      {statusMessage && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            backgroundColor: '#065F46',
+            border: '1px solid #10B981',
+            color: '#ECFDF5',
+            padding: '0.65rem 1.25rem',
+            borderRadius: '8px',
+            fontSize: '0.85rem',
+            fontWeight: 600,
+            boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
+            zIndex: 99999,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.65rem',
+            pointerEvents: 'none',
+            animation: 'fadeIn 0.2s ease',
+          }}
+        >
+          <MaterialIcon name="check_circle" size={18} color="#34D399" />
+          <span>{statusMessage}</span>
+        </div>
+      )}
       {/* Theme List Sidebar */}
       <div
         style={{
@@ -293,14 +369,39 @@ export const ThemeEditorWorkspace: React.FC<ThemeEditorWorkspaceProps> = ({
           backgroundColor: 'var(--bg-card)',
         }}
       >
-        <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid var(--border-color)' }}>
+        <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           <button
             className="btn-primary"
-            style={{ width: '100%', padding: '0.5rem', fontSize: '0.85rem' }}
+            style={{ width: '100%', padding: '0.45rem', fontSize: '0.82rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
             onClick={handleCreateTheme}
           >
-            + Create New Theme
+            <MaterialIcon name="add" size={16} />
+            <span>Create New Theme</span>
           </button>
+          <label
+            className="btn-secondary"
+            style={{
+              width: '100%',
+              padding: '0.4rem',
+              fontSize: '0.78rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.4rem',
+              cursor: 'pointer',
+              boxSizing: 'border-box',
+            }}
+            title="Import an offline theme JSON file from your computer"
+          >
+            <MaterialIcon name="file_download" size={15} color="#38BDF8" />
+            <span>Import Theme (.json)</span>
+            <input
+              type="file"
+              accept=".json,.scripture-theme.json"
+              style={{ display: 'none' }}
+              onChange={handleImportTheme}
+            />
+          </label>
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
@@ -310,7 +411,13 @@ export const ThemeEditorWorkspace: React.FC<ThemeEditorWorkspaceProps> = ({
             return (
               <div
                 key={t.id}
-                onClick={() => setSelectedTheme(t)}
+                onClick={() => {
+                  setSelectedTheme(t);
+                  onThemeUpdated(t);
+                  if (window.scriptureStudioApi?.presentation?.setTheme) {
+                    window.scriptureStudioApi.presentation.setTheme(t.id);
+                  }
+                }}
                 style={{
                   padding: '0.65rem 0.85rem',
                   borderRadius: '6px',
@@ -353,6 +460,40 @@ export const ThemeEditorWorkspace: React.FC<ThemeEditorWorkspaceProps> = ({
                     </span>
                   )}
                 </div>
+                {!t.isDefault && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteTheme(t);
+                    }}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'var(--text-dim)',
+                      cursor: 'pointer',
+                      padding: '4px',
+                      borderRadius: '4px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      opacity: 0.6,
+                      transition: 'all 0.15s ease',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.color = '#EF4444';
+                      e.currentTarget.style.opacity = '1';
+                      e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.15)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.color = 'var(--text-dim)';
+                      e.currentTarget.style.opacity = '0.6';
+                      e.currentTarget.style.backgroundColor = 'transparent';
+                    }}
+                    title={`Delete "${t.name}"`}
+                  >
+                    <MaterialIcon name="delete" size={15} />
+                  </button>
+                )}
               </div>
             );
           })}
@@ -395,15 +536,56 @@ export const ThemeEditorWorkspace: React.FC<ThemeEditorWorkspaceProps> = ({
                 )}
               </div>
 
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                 <button
                   className="btn-primary"
                   onClick={handleSaveTheme}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem' }}
+                  title="Save changes to this theme in local offline database"
                 >
                   <MaterialIcon name="save" size={16} />
                   <span>Save Theme</span>
                 </button>
+                <button
+                  className="btn-secondary"
+                  onClick={handleDuplicateTheme}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem' }}
+                  title="Save a new offline copy of this theme"
+                >
+                  <MaterialIcon name="content_copy" size={15} />
+                  <span>Save as New</span>
+                </button>
+                <button
+                  className="btn-secondary"
+                  onClick={handleExportTheme}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem' }}
+                  title="Export theme configuration as an offline JSON file to backup or share"
+                >
+                  <MaterialIcon name="file_upload" size={16} color="#38BDF8" />
+                  <span>Export (.json)</span>
+                </button>
+                {!selectedTheme.isDefault && (
+                  <button
+                    onClick={() => handleDeleteTheme(selectedTheme)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: '0.35rem 0.65rem',
+                      backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                      color: '#EF4444',
+                      border: '1px solid rgba(239, 68, 68, 0.35)',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                    }}
+                    title="Delete this custom theme"
+                  >
+                    <MaterialIcon name="delete" size={15} />
+                    <span>Delete</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -474,7 +656,7 @@ export const ThemeEditorWorkspace: React.FC<ThemeEditorWorkspaceProps> = ({
                   {(() => {
                     const themeEditorPreviewSlide: SlideContentDto = {
                       id: 'theme_editor_preview',
-                      referenceDisplay: 'John 3:16',
+                      referenceDisplay: 'John 3:16 • యోహాను 3:16',
                       versionAbbreviation: primaryAbbr,
                       verses: [{ verseNumber: 16, text: cleanScriptureText(primaryText) }],
                       multiVersionSlots: isDualPreview

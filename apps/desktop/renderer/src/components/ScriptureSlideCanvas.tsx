@@ -1,5 +1,5 @@
 import React, { forwardRef } from 'react';
-import { SlideContentDto, ThemeDto } from '@scripture-studio/shared-types';
+import { SlideContentDto, ThemeDto, DEFAULT_SANCTUARY_THEME, formatBilingualReference } from '@scripture-studio/shared-types';
 
 export function cleanScriptureText(text: string): string {
   if (!text) return '';
@@ -13,7 +13,8 @@ export function cleanScriptureText(text: string): string {
 }
 
 export function getSlideBackgroundStyle(theme?: ThemeDto | null): React.CSSProperties {
-  const bg = theme?.config.background;
+  const effectiveTheme = theme || DEFAULT_SANCTUARY_THEME;
+  const bg = effectiveTheme.config.background;
   if (!bg) {
     return { backgroundColor: '#09172C' };
   }
@@ -58,56 +59,57 @@ export const ScriptureSlideCanvas = forwardRef<HTMLDivElement, ScriptureSlideCan
     },
     ref
   ) => {
-    const bgStyle = getSlideBackgroundStyle(theme);
+    const activeTheme = theme || DEFAULT_SANCTUARY_THEME;
+    const bgStyle = getSlideBackgroundStyle(activeTheme);
 
     // Margins, Dimensions & Placement from theme
-    const isLowerThird = theme?.config.placement.mode === 'lower-third';
+    const isLowerThird = activeTheme.config.placement.mode === 'lower-third';
     const effectiveVerticalAlign = isLowerThird
       ? 'bottom'
-      : (theme?.config.placement.verticalAlign || 'center');
+      : (activeTheme.config.placement.verticalAlign || 'center');
     const containerHeightPct = isLowerThird
-      ? (theme?.config.placement.lowerThirdHeightPercent ?? 32)
-      : (theme?.config.margins.containerMaxHeightPercent ?? 88);
+      ? (activeTheme.config.placement.lowerThirdHeightPercent ?? 32)
+      : (activeTheme.config.margins.containerMaxHeightPercent ?? 88);
 
-    // Auto-fit height budgeting factor based on target container height
-    const heightFactor = Math.min(1.0, Math.max(0.35, containerHeightPct / 88));
+    // Auto-fit height budgeting factor based on target container height with smooth curve
+    const heightFactor = Math.min(1.0, Math.max(0.25, Math.pow(containerHeightPct / 88, 1.25)));
     const isDual = Boolean(slide?.multiVersionSlots && slide.multiVersionSlots.length > 1);
-    const translationLayout = theme?.config.placement.translationLayout || 'stacked';
+    const translationLayout = activeTheme.config.placement.translationLayout || 'stacked';
     const isSideBySide = isDual && translationLayout === 'side-by-side';
-    const cardStyle = theme?.config.placement.cardStyle || 'glass';
+    const cardStyle = activeTheme.config.placement.cardStyle || 'glass';
 
-    const topPad = isLowerThird ? 0 : (theme?.config.margins.topPercent ?? 4);
-    const bottomPad = theme?.config.margins.bottomPercent ?? 4;
-    const leftPad = theme?.config.margins.leftPercent ?? 6;
-    const rightPad = theme?.config.margins.rightPercent ?? 6;
-    const containerMaxWidth = `${theme?.config.margins.containerMaxWidthPercent ?? 92}%`;
+    const topPad = isLowerThird ? 0 : (activeTheme.config.margins.topPercent ?? 4);
+    const bottomPad = activeTheme.config.margins.bottomPercent ?? 4;
+    const leftPad = activeTheme.config.margins.leftPercent ?? 6;
+    const rightPad = activeTheme.config.margins.rightPercent ?? 6;
+    const containerMaxWidth = `${activeTheme.config.margins.containerMaxWidthPercent ?? 92}%`;
     const containerHeight = `${containerHeightPct}%`;
-    const containerPadding = `${theme?.config.margins.paddingPercent ?? 2}cqh ${theme?.config.margins.paddingPercent ?? 2}cqw`;
+    const containerPadding = `${activeTheme.config.margins.paddingPercent ?? 2}cqh ${activeTheme.config.margins.paddingPercent ?? 2}cqw`;
 
     // Typography & shadow from theme (including glow)
     const shadows: string[] = [];
-    if (theme?.config.shadow.enabled) {
+    if (activeTheme.config.shadow.enabled) {
       shadows.push(
-        `${theme.config.shadow.offsetX}px ${theme.config.shadow.offsetY}px ${theme.config.shadow.blurPx}px ${theme.config.shadow.color}`
+        `${activeTheme.config.shadow.offsetX}px ${activeTheme.config.shadow.offsetY}px ${activeTheme.config.shadow.blurPx}px ${activeTheme.config.shadow.color}`
       );
     }
-    if (theme?.config.glow?.enabled) {
-      shadows.push(`0 0 ${theme.config.glow.radiusPx}px ${theme.config.glow.color}`);
+    if (activeTheme.config.glow?.enabled) {
+      shadows.push(`0 0 ${activeTheme.config.glow.radiusPx}px ${activeTheme.config.glow.color}`);
     }
     const textShadowVal = shadows.length > 0 ? shadows.join(', ') : '0 0.3cqh 0.8cqh rgba(0,0,0,0.85)';
 
-    const strokeVal = theme?.config.outline.enabled
-      ? `${theme.config.outline.widthPx}px ${theme.config.outline.color}`
+    const strokeVal = activeTheme.config.outline.enabled
+      ? `${activeTheme.config.outline.widthPx}px ${activeTheme.config.outline.color}`
       : undefined;
 
     // Base user font size multiplier from theme (in cqw units for 100% resolution-independent scaling)
-    const userBaseRem = theme?.config.typography.fontSizeRem ?? 3.5;
+    const userBaseRem = activeTheme.config.typography.fontSizeRem ?? 3.5;
     const baseCqw = (userBaseRem / 3.5) * 2.6;
 
-    const fontStyleVal = theme?.config.typography.fontStyle || 'normal';
-    const textDecVal = theme?.config.typography.textDecoration || 'none';
-    const letterSpacingVal = `${theme?.config.typography.letterSpacingPx ?? 0.5}px`;
-    const textTransformVal = (theme?.config.typography.transform as any) || 'none';
+    const fontStyleVal = activeTheme.config.typography.fontStyle || 'normal';
+    const textDecVal = activeTheme.config.typography.textDecoration || 'none';
+    const letterSpacingVal = `${activeTheme.config.typography.letterSpacingPx ?? 0.5}px`;
+    const textTransformVal = (activeTheme.config.typography.transform as any) || 'none';
 
     // Dynamic Auto-Scaling for Dual vs Single Translation (auto-fits to container height budget without trimming)
     const totalDualLength =
@@ -144,16 +146,16 @@ export const ScriptureSlideCanvas = forwardRef<HTMLDivElement, ScriptureSlideCan
     const singleFontSize = `calc(${baseCqw * singleScale * heightFactor}cqw)`;
 
     // Scripture Reference styling
-    const refPosition = theme?.config.typography.referencePosition || 'above';
+    const refPosition = activeTheme.config.typography.referencePosition || 'above';
     const refFontFamily =
-      theme?.config.typography.referenceFontFamily ||
-      theme?.config.typography.fontFamily ||
+      activeTheme.config.typography.referenceFontFamily ||
+      activeTheme.config.typography.fontFamily ||
       'Segoe UI, Arial, sans-serif';
-    const refFontSize = `calc(${(theme?.config.typography.referenceFontSizeRem ?? 1.4) * 1.5 * heightFactor}cqw)`;
-    const refColor = theme?.config.typography.referenceColor || '#F59E0B';
-    const refWeight = theme?.config.typography.referenceWeight ?? 800;
-    const refStyle = theme?.config.typography.referenceStyle || 'normal';
-    const refDec = theme?.config.typography.referenceDecoration || 'none';
+    const refFontSize = `calc(${(activeTheme.config.typography.referenceFontSizeRem ?? 1.4) * 1.5 * heightFactor}cqw)`;
+    const refColor = activeTheme.config.typography.referenceColor || '#F59E0B';
+    const refWeight = activeTheme.config.typography.referenceWeight ?? 800;
+    const refStyle = activeTheme.config.typography.referenceStyle || 'normal';
+    const refDec = activeTheme.config.typography.referenceDecoration || 'none';
 
     // Card appearance styling based on theme placement cardStyle
     const getCardStyle = (idx: number): React.CSSProperties => {
@@ -183,17 +185,19 @@ export const ScriptureSlideCanvas = forwardRef<HTMLDivElement, ScriptureSlideCan
     };
 
     // Version Tag typography styling from theme (customizable for both translations)
-    const showVersion = theme?.config.typography.showVersion !== false;
-    const primaryVersionColor = theme?.config.typography.versionColor || '#94A3B8';
-    const secondaryVersionColor = theme?.config.typography.secondaryVersionColor || '#F59E0B';
-    const primaryVersionWeight = theme?.config.typography.versionWeight ?? 600;
-    const secondaryVersionWeight = theme?.config.typography.secondaryVersionWeight ?? primaryVersionWeight;
-    const primaryVersionStyle = theme?.config.typography.versionStyle || 'normal';
-    const secondaryVersionStyle = theme?.config.typography.secondaryVersionStyle || primaryVersionStyle;
-    const versionFontSize = `calc(${(theme?.config.typography.versionFontSizeRem ?? 1.1) * 0.95 * heightFactor}cqw)`;
+    const showVersion = activeTheme.config.typography.showVersion !== false;
+    const primaryVersionColor = activeTheme.config.typography.versionColor || '#94A3B8';
+    const secondaryVersionColor = activeTheme.config.typography.secondaryVersionColor || '#F59E0B';
+    const primaryVersionWeight = activeTheme.config.typography.versionWeight ?? 600;
+    const secondaryVersionWeight = activeTheme.config.typography.secondaryVersionWeight ?? primaryVersionWeight;
+    const primaryVersionStyle = activeTheme.config.typography.versionStyle || 'normal';
+    const secondaryVersionStyle = activeTheme.config.typography.secondaryVersionStyle || primaryVersionStyle;
+    const versionFontSize = `calc(${(activeTheme.config.typography.versionFontSizeRem ?? 1.1) * 0.95 * heightFactor}cqw)`;
 
     const renderReferenceTitle = () => {
       if (!slide || refPosition === 'hidden') return null;
+      const displayRef = formatBilingualReference(slide.referenceDisplay);
+      const refMargin = heightFactor < 0.85 ? '0.6cqh' : '1.2cqh';
       return (
         <div
           style={{
@@ -202,17 +206,17 @@ export const ScriptureSlideCanvas = forwardRef<HTMLDivElement, ScriptureSlideCan
             color: refColor,
             fontStyle: refStyle,
             textDecoration: refDec,
-            marginBottom: refPosition === 'below' ? 0 : '1.2cqh',
-            marginTop: refPosition === 'below' ? '1.2cqh' : 0,
+            marginBottom: refPosition === 'below' ? 0 : refMargin,
+            marginTop: refPosition === 'below' ? refMargin : 0,
             letterSpacing: '0.04em',
             textShadow: textShadowVal,
-            textAlign: (theme?.config.typography.alignment as any) || 'center',
+            textAlign: (activeTheme.config.typography.alignment as any) || 'center',
             fontFamily: refFontFamily,
             flexShrink: 0,
             lineHeight: 1.2,
           }}
         >
-          <span>{refPosition === 'below' ? `— ${slide.referenceDisplay}` : slide.referenceDisplay}</span>
+          <span>{refPosition === 'below' ? `— ${displayRef}` : displayRef}</span>
         </div>
       );
     };
@@ -273,12 +277,12 @@ export const ScriptureSlideCanvas = forwardRef<HTMLDivElement, ScriptureSlideCan
               style={{
                 display: 'grid',
                 gridTemplateRows: isSideBySide
-                  ? (refPosition === 'hidden' ? '1fr' : refPosition === 'below' ? '1fr auto' : 'auto 1fr')
+                  ? (refPosition === 'hidden' ? '1fr' : refPosition === 'below' ? '1fr auto' : 'max-content 1fr')
                   : (refPosition === 'hidden'
                       ? (isDual ? 'minmax(0, 1fr) minmax(0, 1fr)' : '1fr')
                       : refPosition === 'below'
-                        ? (isDual ? 'minmax(0, 1fr) minmax(0, 1fr) auto' : '1fr auto')
-                        : (isDual ? 'auto minmax(0, 1fr) minmax(0, 1fr)' : 'auto 1fr')),
+                        ? (isDual ? 'minmax(0, 1fr) minmax(0, 1fr) max-content' : '1fr max-content')
+                        : (isDual ? 'max-content minmax(0, 1fr) minmax(0, 1fr)' : 'max-content 1fr')),
                 gridTemplateColumns: isSideBySide ? 'minmax(0, 1fr) minmax(0, 1fr)' : '1fr',
                 gap: slotGap,
                 width: '100%',
@@ -323,11 +327,11 @@ export const ScriptureSlideCanvas = forwardRef<HTMLDivElement, ScriptureSlideCan
                             fontWeight: idx === 0 ? primaryVersionWeight : secondaryVersionWeight,
                             color: idx === 0 ? primaryVersionColor : secondaryVersionColor,
                             fontStyle: idx === 0 ? primaryVersionStyle : secondaryVersionStyle,
-                            marginBottom: '0.3cqh',
+                            marginBottom: heightFactor < 0.85 ? '0.15cqh' : '0.3cqh',
                             letterSpacing: '0.06em',
                             textTransform: 'uppercase',
                             flexShrink: 0,
-                            textAlign: (theme?.config.typography.alignment as any) || 'center',
+                            textAlign: (activeTheme.config.typography.alignment as any) || 'left',
                           }}
                         >
                           {slot.versionName}
@@ -339,25 +343,25 @@ export const ScriptureSlideCanvas = forwardRef<HTMLDivElement, ScriptureSlideCan
                           minHeight: 0,
                           display: 'flex',
                           alignItems: 'center',
-                          justifyContent: 'center',
+                          justifyContent: activeTheme.config.typography.alignment === 'left' ? 'flex-start' : activeTheme.config.typography.alignment === 'right' ? 'flex-end' : 'center',
                           width: '100%',
                         }}
                       >
                         <div
                           style={{
                             fontSize: dualFontSize,
-                            lineHeight: theme?.config.typography.lineHeight || 1.35,
-                            color: theme?.config.typography.color || '#FFFFFF',
-                            fontWeight: theme?.config.typography.fontWeight || 600,
+                            lineHeight: activeTheme.config.typography.lineHeight || 1.35,
+                            color: activeTheme.config.typography.color || '#FFFFFF',
+                            fontWeight: activeTheme.config.typography.fontWeight || 600,
                             fontStyle: fontStyleVal,
                             textDecoration: textDecVal,
                             letterSpacing: letterSpacingVal,
                             textTransform: textTransformVal,
                             textShadow: textShadowVal,
                             WebkitTextStroke: strokeVal,
-                            fontFamily: theme?.config.typography.fontFamily || 'Segoe UI, Arial, sans-serif',
+                            fontFamily: activeTheme.config.typography.fontFamily || 'Segoe UI, Arial, sans-serif',
                             wordBreak: 'break-word',
-                            textAlign: (theme?.config.typography.alignment as any) || 'center',
+                            textAlign: (activeTheme.config.typography.alignment as any) || 'left',
                             width: '100%',
                           }}
                         >
@@ -372,24 +376,24 @@ export const ScriptureSlideCanvas = forwardRef<HTMLDivElement, ScriptureSlideCan
                 <div
                   style={{
                     fontSize: singleFontSize,
-                    lineHeight: theme?.config.typography.lineHeight || 1.4,
-                    color: theme?.config.typography.color || '#FFFFFF',
-                    textAlign: (theme?.config.typography.alignment as any) || 'center',
+                    lineHeight: activeTheme.config.typography.lineHeight || 1.4,
+                    color: activeTheme.config.typography.color || '#FFFFFF',
+                    textAlign: (activeTheme.config.typography.alignment as any) || 'left',
                     maxWidth: '100%',
                     height: '100%',
                     minHeight: 0,
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'center',
-                    alignItems: 'center',
-                    fontWeight: theme?.config.typography.fontWeight || 600,
+                    alignItems: activeTheme.config.typography.alignment === 'left' ? 'flex-start' : activeTheme.config.typography.alignment === 'right' ? 'flex-end' : 'center',
+                    fontWeight: activeTheme.config.typography.fontWeight || 600,
                     fontStyle: fontStyleVal,
                     textDecoration: textDecVal,
                     letterSpacing: letterSpacingVal,
                     textTransform: textTransformVal,
                     textShadow: textShadowVal,
                     WebkitTextStroke: strokeVal,
-                    fontFamily: theme?.config.typography.fontFamily || 'Segoe UI, Arial, sans-serif',
+                    fontFamily: activeTheme.config.typography.fontFamily || 'Segoe UI, Arial, sans-serif',
                     wordBreak: 'break-word',
                     overflow: 'hidden',
                   }}
@@ -400,7 +404,7 @@ export const ScriptureSlideCanvas = forwardRef<HTMLDivElement, ScriptureSlideCan
                         <sup
                           style={{
                             fontSize: '0.6em',
-                            color: theme?.config.typography.referenceColor || '#94A3B8',
+                            color: activeTheme.config.typography.referenceColor || '#94A3B8',
                             marginRight: '0.4em',
                             verticalAlign: 'super',
                           }}

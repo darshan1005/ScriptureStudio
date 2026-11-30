@@ -192,16 +192,40 @@ export default function ControlStudioLayout(): React.JSX.Element {
   // Initialize and subscribe to state changes
   useEffect(() => {
     if (window.scriptureStudioApi) {
-      window.scriptureStudioApi.presentation.getState().then(setState);
-      const unsubscribe = window.scriptureStudioApi.presentation.onStateChanged((newState) => {
-        setState(newState);
+      Promise.all([
+        window.scriptureStudioApi.presentation.getState(),
+        window.scriptureStudioApi.themes.list(),
+      ]).then(([s, tRes]) => {
+        setState(s);
+        const themeList = tRes?.themes || [];
+        setThemes(themeList);
+        const targetThemeId = s?.activeThemeId;
+        const matched =
+          themeList.find((t) => t.id === targetThemeId) ||
+          themeList.find((t) => t.isDefault) ||
+          themeList[0] ||
+          null;
+        setActiveTheme(matched);
       });
 
-      // Load themes
-      window.scriptureStudioApi.themes.list().then((res) => {
-        setThemes(res.themes);
-        if (res.themes.length > 0 && res.themes[0]) {
-          setActiveTheme(res.themes[0]);
+      const unsubscribe = window.scriptureStudioApi.presentation.onStateChanged((newState) => {
+        setState(newState);
+        if (newState?.activeThemeId) {
+          setThemes((currentThemes) => {
+            const exists = currentThemes.some((t) => t.id === newState.activeThemeId);
+            if (!exists && window.scriptureStudioApi) {
+              window.scriptureStudioApi.themes.list().then((res) => {
+                const refreshed = res?.themes || [];
+                setThemes(refreshed);
+                const newlyFound = refreshed.find((t) => t.id === newState.activeThemeId);
+                if (newlyFound) setActiveTheme(newlyFound);
+              });
+            } else if (exists) {
+              const matched = currentThemes.find((t) => t.id === newState.activeThemeId);
+              if (matched) setActiveTheme(matched);
+            }
+            return currentThemes;
+          });
         }
       });
 
@@ -266,35 +290,50 @@ export default function ControlStudioLayout(): React.JSX.Element {
   // Keyboard shortcut listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const isInput = ['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName);
+      const targetEl = e.target as HTMLElement | null;
+      const isInput = Boolean(targetEl && ['INPUT', 'TEXTAREA'].includes(targetEl.tagName));
 
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (isInput) {
-          (e.target as HTMLElement).blur();
+        if (isInput && targetEl) {
+          targetEl.blur();
         }
         handleCloseOutput();
         return;
       }
 
       if (isInput) {
-        if (e.key === 'Enter') return;
-        return; // Don't intercept arrow keys when operator is typing into an input field!
+        if (e.key === 'Enter' && targetEl) {
+          targetEl.blur();
+          return;
+        }
+        return; // Don't intercept arrow keys while operator is actively typing in an input
       }
 
       if (e.key === 'F12') {
         e.preventDefault();
         handleTakeLive();
-      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ' || e.key === 'Spacebar') {
-        if (state?.previewSlide || state?.liveSlide) {
-          e.preventDefault();
-          handleNextVerse();
-        }
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
-        if (state?.previewSlide || state?.liveSlide) {
-          e.preventDefault();
-          handlePrevVerse();
-        }
+      } else if (
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'PageDown' ||
+        e.key === ' ' ||
+        e.key === 'Spacebar' ||
+        e.key === '+' ||
+        e.key === '='
+      ) {
+        e.preventDefault();
+        setReaderNavReference(null);
+        handleNextVerse();
+      } else if (
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'PageUp' ||
+        e.key === '-'
+      ) {
+        e.preventDefault();
+        setReaderNavReference(null);
+        handlePrevVerse();
       } else if (e.key === 'F5') {
         e.preventDefault();
         setActiveTab('bible');
@@ -348,6 +387,9 @@ export default function ControlStudioLayout(): React.JSX.Element {
     secVer?: string
   ) => {
     if (window.scriptureStudioApi) {
+      if (activeTheme?.id && window.scriptureStudioApi.presentation.setTheme) {
+        await window.scriptureStudioApi.presentation.setTheme(activeTheme.id);
+      }
       await window.scriptureStudioApi.presentation.previewReference({
         versionId: versionId || primaryVersionId,
         secondaryVersionId: secVer !== undefined ? (secVer || undefined) : (secondaryVersionId || undefined),
@@ -356,8 +398,8 @@ export default function ControlStudioLayout(): React.JSX.Element {
         startVerse: verseNumber,
         themeId: activeTheme?.id,
       });
+      await window.scriptureStudioApi.presentation.takeLive({ themeId: activeTheme?.id });
       await window.scriptureStudioApi.display.openOutputs();
-      await window.scriptureStudioApi.presentation.takeLive();
       setIsOutputOpen(true);
     }
   };
@@ -379,6 +421,9 @@ export default function ControlStudioLayout(): React.JSX.Element {
   const handleTakeLiveSearchResult = async (item: SearchFullTextResultItem, secVer?: string) => {
     if (window.scriptureStudioApi) {
       const effectiveSec = secVer !== undefined ? (secVer || undefined) : (secondaryVersionId || undefined);
+      if (activeTheme?.id && window.scriptureStudioApi.presentation.setTheme) {
+        await window.scriptureStudioApi.presentation.setTheme(activeTheme.id);
+      }
       await window.scriptureStudioApi.presentation.previewReference({
         versionId: item.versionId,
         secondaryVersionId: effectiveSec,
@@ -387,8 +432,8 @@ export default function ControlStudioLayout(): React.JSX.Element {
         startVerse: item.verseNumber,
         themeId: activeTheme?.id,
       });
+      await window.scriptureStudioApi.presentation.takeLive({ themeId: activeTheme?.id });
       await window.scriptureStudioApi.display.openOutputs();
-      await window.scriptureStudioApi.presentation.takeLive();
       setIsOutputOpen(true);
     }
   };
@@ -426,6 +471,9 @@ export default function ControlStudioLayout(): React.JSX.Element {
 
       const targetVerse = verseNum ?? ref.startVerse;
 
+      if (activeTheme?.id && window.scriptureStudioApi.presentation.setTheme) {
+        await window.scriptureStudioApi.presentation.setTheme(activeTheme.id);
+      }
       const res = await window.scriptureStudioApi.presentation.previewReference({
         versionId: chosenVer,
         secondaryVersionId: effectiveSec,
@@ -437,8 +485,8 @@ export default function ControlStudioLayout(): React.JSX.Element {
         themeId: activeTheme?.id,
       });
       if (res?.success) {
+        await window.scriptureStudioApi.presentation.takeLive({ themeId: activeTheme?.id });
         await window.scriptureStudioApi.display.openOutputs();
-        await window.scriptureStudioApi.presentation.takeLive();
         setIsOutputOpen(true);
       }
     }
@@ -474,6 +522,9 @@ export default function ControlStudioLayout(): React.JSX.Element {
   const handleRecallLive = async (entry: PresentationHistoryEntryDto, secVer?: string) => {
     if (window.scriptureStudioApi) {
       const effectiveSec = secVer !== undefined ? (secVer || undefined) : entry.reference.secondaryVersionId || (secondaryVersionId || undefined);
+      if (activeTheme?.id && window.scriptureStudioApi.presentation.setTheme) {
+        await window.scriptureStudioApi.presentation.setTheme(activeTheme.id);
+      }
       const res = await window.scriptureStudioApi.presentation.previewReference({
         versionId: entry.translationId || entry.reference.versionId || primaryVersionId || 'kjv',
         secondaryVersionId: effectiveSec,
@@ -485,8 +536,8 @@ export default function ControlStudioLayout(): React.JSX.Element {
         themeId: activeTheme?.id,
       });
       if (res?.success) {
+        await window.scriptureStudioApi.presentation.takeLive({ themeId: activeTheme?.id });
         await window.scriptureStudioApi.display.openOutputs();
-        await window.scriptureStudioApi.presentation.takeLive();
         setIsOutputOpen(true);
       }
     }
@@ -494,8 +545,11 @@ export default function ControlStudioLayout(): React.JSX.Element {
 
   const handleTakeLive = async () => {
     if (window.scriptureStudioApi) {
+      if (activeTheme?.id && window.scriptureStudioApi.presentation.setTheme) {
+        await window.scriptureStudioApi.presentation.setTheme(activeTheme.id);
+      }
+      await window.scriptureStudioApi.presentation.takeLive({ themeId: activeTheme?.id });
       await window.scriptureStudioApi.display.openOutputs();
-      await window.scriptureStudioApi.presentation.takeLive();
       setIsOutputOpen(true);
     }
   };
@@ -925,21 +979,35 @@ export default function ControlStudioLayout(): React.JSX.Element {
               secondaryVersionId={secondaryVersionId}
               onSecondaryVersionChange={handleSecondaryVersionChange}
               onSelectVerse={(vId, bId, ch, v, sec) => {
-                setReaderNavReference(null);
+                setReaderNavReference({
+                  versionId: vId,
+                  secondaryVersionId: sec,
+                  bookId: bId,
+                  chapterNumber: ch,
+                  startVerse: v,
+                  endVerse: v,
+                });
                 handleSelectVerse(vId, bId, ch, v, sec);
               }}
               onDoubleSelectVerse={(vId, bId, ch, v, sec) => {
-                setReaderNavReference(null);
+                setReaderNavReference({
+                  versionId: vId,
+                  secondaryVersionId: sec,
+                  bookId: bId,
+                  chapterNumber: ch,
+                  startVerse: v,
+                  endVerse: v,
+                });
                 handleDoubleSelectVerse(vId, bId, ch, v, sec);
               }}
               activeReference={readerNavReference || state?.liveSlide?.reference || state?.previewSlide?.reference}
               activeVerseNumber={
                 readerNavReference
                   ? readerNavReference.startVerse
-                  : state?.liveSlide
-                    ? state.liveSlide.verses[0]?.verseNumber
-                    : state?.previewSlide
-                      ? state.previewSlide.verses[0]?.verseNumber
+                  : state?.previewSlide
+                    ? state.previewSlide.verses[0]?.verseNumber
+                    : state?.liveSlide
+                      ? state.liveSlide.verses[0]?.verseNumber
                       : null
               }
             />
@@ -973,6 +1041,14 @@ export default function ControlStudioLayout(): React.JSX.Element {
             <ThemeEditorWorkspace
               onThemeUpdated={(t) => {
                 setActiveTheme(t);
+                if (window.scriptureStudioApi?.themes?.list) {
+                  window.scriptureStudioApi.themes.list().then((res) => {
+                    if (res?.themes) setThemes(res.themes);
+                  });
+                }
+                if (window.scriptureStudioApi?.presentation?.setTheme) {
+                  window.scriptureStudioApi.presentation.setTheme(t.id);
+                }
               }}
               primaryVersionId={primaryVersionId}
               secondaryVersionId={secondaryVersionId}

@@ -141,6 +141,7 @@ export interface PreviewReferenceRequest {
 export interface TakeLiveRequest {
   transitionType?: TransitionType;
   durationMs?: number;
+  themeId?: string;
 }
 
 export interface PresentationActionResponse {

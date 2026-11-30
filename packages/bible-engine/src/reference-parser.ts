@@ -1,4 +1,4 @@
-import { ParsedReferenceResult, ScriptureReference } from '@scripture-studio/shared-types';
+import { ParsedReferenceResult, ScriptureReference, findBookTranslation } from '@scripture-studio/shared-types';
 import { CANONICAL_BOOKS, CanonicalBookDefinition } from './canonical-books.js';
 
 export function findCanonicalBook(inputName: string): CanonicalBookDefinition | null {
@@ -18,6 +18,13 @@ export function findCanonicalBook(inputName: string): CanonicalBookDefinition | 
     }
   }
 
+  // Check bilingual canonical translations (e.g. Telugu book names or aliases)
+  const translation = findBookTranslation(clean);
+  if (translation) {
+    const matched = CANONICAL_BOOKS.find((b) => b.order === translation.order);
+    if (matched) return matched;
+  }
+
   // Prefix match (e.g. 'rom' -> 'Romans', 'gen' -> 'Genesis')
   for (const book of CANONICAL_BOOKS) {
     if (book.name.toLowerCase().startsWith(clean)) return book;
@@ -34,8 +41,8 @@ export function parseScriptureReference(rawQuery: string): ParsedReferenceResult
   const trimmed = rawQuery.trim();
 
   // Pattern: Optional book prefix number (1, 2, 3), Book name, Chapter, separator (: or . or space), Verse, optional range (-Verse)
-  // Examples: "1 Cor 13:4-8", "Romans 8:28", "John 3 16", "Gen 1.1", "Psalm 23"
-  const regex = /^([1-3]?\s?[A-Za-z]+(?:\s+[A-Za-z]+)?)\s*(\d+)(?:[:.\s](\d+)(?:-(\d+))?)?$/;
+  // Examples: "1 Cor 13:4-8", "Romans 8:28", "John 3 16", "Gen 1.1", "Psalm 23", "యోహాను 3:16", "కీర్తనలు 23"
+  const regex = /^([1-3]?\s*[\p{L}\p{M}]+(?:\s+[\p{L}\p{M}]+)?)\s*(\d+)(?:[:.\s](\d+)(?:-(\d+))?)?$/u;
   const match = trimmed.match(regex);
 
   if (!match) {

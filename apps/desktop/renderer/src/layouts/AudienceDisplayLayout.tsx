@@ -21,6 +21,52 @@ export default function AudienceDisplayLayout(): React.JSX.Element {
           }
           await window.scriptureStudioApi.display.closeOutputs();
         }
+      } else if (
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'PageDown' ||
+        e.key === ' ' ||
+        e.key === 'Spacebar' ||
+        e.key === '+' ||
+        e.key === '='
+      ) {
+        e.preventDefault();
+        if (window.scriptureStudioApi) {
+          await window.scriptureStudioApi.presentation.next();
+        }
+      } else if (
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'PageUp' ||
+        e.key === '-'
+      ) {
+        e.preventDefault();
+        if (window.scriptureStudioApi) {
+          await window.scriptureStudioApi.presentation.prev();
+        }
+      } else if (e.key === 'F12') {
+        e.preventDefault();
+        if (window.scriptureStudioApi) {
+          await window.scriptureStudioApi.presentation.takeLive();
+        }
+      } else if (e.key === 'F9') {
+        e.preventDefault();
+        if (window.scriptureStudioApi) {
+          if (state?.isFrozen) {
+            await window.scriptureStudioApi.presentation.unfreeze();
+          } else {
+            await window.scriptureStudioApi.presentation.freeze();
+          }
+        }
+      } else if (e.key === 'F10') {
+        e.preventDefault();
+        if (window.scriptureStudioApi) {
+          if (state?.isVisible) {
+            await window.scriptureStudioApi.presentation.hide();
+          } else {
+            await window.scriptureStudioApi.presentation.unhide();
+          }
+        }
       } else if (e.key === 'F11') {
         e.preventDefault();
         if (window.scriptureStudioApi) {
@@ -33,16 +79,40 @@ export default function AudienceDisplayLayout(): React.JSX.Element {
     window.addEventListener('keydown', handleKeyDown);
 
     if (window.scriptureStudioApi) {
-      window.scriptureStudioApi.presentation.getState().then(setState);
-      const unsubscribe = window.scriptureStudioApi.presentation.onStateChanged((newState) => {
-        setState(newState);
+      Promise.all([
+        window.scriptureStudioApi.presentation.getState(),
+        window.scriptureStudioApi.themes.list(),
+      ]).then(([s, res]) => {
+        setState(s);
+        const themeList = res?.themes || [];
+        setThemes(themeList);
+        const targetId = s?.activeThemeId;
+        const matched =
+          themeList.find((t) => t.id === targetId) ||
+          themeList.find((t) => t.isDefault) ||
+          themeList[0] ||
+          null;
+        setTheme(matched);
       });
 
-      // Load themes list
-      window.scriptureStudioApi.themes.list().then((res) => {
-        setThemes(res.themes);
-        if (res.themes.length > 0) {
-          setTheme(res.themes[0] || null);
+      const unsubscribe = window.scriptureStudioApi.presentation.onStateChanged((newState) => {
+        setState(newState);
+        if (newState?.activeThemeId) {
+          setThemes((currentThemes) => {
+            const exists = currentThemes.some((t) => t.id === newState.activeThemeId);
+            if (!exists && window.scriptureStudioApi) {
+              window.scriptureStudioApi.themes.list().then((res) => {
+                const refreshed = res?.themes || [];
+                setThemes(refreshed);
+                const newlyFound = refreshed.find((t) => t.id === newState.activeThemeId);
+                if (newlyFound) setTheme(newlyFound);
+              });
+            } else if (exists) {
+              const matched = currentThemes.find((t) => t.id === newState.activeThemeId);
+              if (matched) setTheme(matched);
+            }
+            return currentThemes;
+          });
         }
       });
 
@@ -59,11 +129,13 @@ export default function AudienceDisplayLayout(): React.JSX.Element {
     };
   }, []);
 
-  // Sync active theme whenever state.activeThemeId or themes change
+  // Sync active theme whenever state.activeThemeId or themes change without flickering
   useEffect(() => {
     if (themes.length > 0 && state?.activeThemeId) {
-      const active = themes.find((t) => t.id === state.activeThemeId) || themes[0] || null;
-      setTheme(active);
+      const active = themes.find((t) => t.id === state.activeThemeId);
+      if (active) {
+        setTheme(active);
+      }
     }
   }, [state?.activeThemeId, themes]);
 
@@ -99,7 +171,7 @@ export default function AudienceDisplayLayout(): React.JSX.Element {
   }, [isCapture, slide, theme]);
 
   // Standby / Idle / Hidden Blackout with Subtle Watermark
-  if (isHidden || isIdle) {
+  if (isHidden || isIdle || !theme) {
     return (
       <div
         style={{

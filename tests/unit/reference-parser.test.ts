@@ -50,5 +50,21 @@ describe('Canonical Scripture Reference Parser', () => {
     expect(res.isValid).toBe(false);
     expect(res.error).toBeDefined();
   });
+
+  it('parses Telugu reference queries correctly (e.g. యోహాను 3:16)', () => {
+    const res = parseScriptureReference('యోహాను 3:16');
+    expect(res.isValid).toBe(true);
+    expect(res.reference?.bookName).toBe('John');
+    expect(res.reference?.chapterNumber).toBe(3);
+    expect(res.reference?.startVerse).toBe(16);
+  });
+
+  it('parses Telugu Psalms reference correctly (e.g. కీర్తనలు 1:1)', () => {
+    const res = parseScriptureReference('కీర్తనలు 1:1');
+    expect(res.isValid).toBe(true);
+    expect(res.reference?.bookName).toBe('Psalms');
+    expect(res.reference?.chapterNumber).toBe(1);
+    expect(res.reference?.startVerse).toBe(1);
+  });
 });
 

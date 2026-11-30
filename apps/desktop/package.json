@@ -1,6 +1,6 @@
 {
   "name": "scripture-studio",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Scripture Studio — Electron Windows Desktop Presentation Host",
   "author": "Scripture Studio Team",
   "private": true,
@@ -42,4 +42,3 @@
     "vite-plugin-electron-renderer": "^0.14.6"
   }
 }
-

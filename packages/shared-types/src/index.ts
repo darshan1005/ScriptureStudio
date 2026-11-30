@@ -6,4 +6,6 @@ export * from './program.js';
 export * from './history.js';
 export * from './streaming.js';
 export * from './ipc.js';
+export * from './default-theme.js';
+export * from './bilingual-reference.js';
 

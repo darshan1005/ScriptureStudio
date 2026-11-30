@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BibleBookDto,
   BibleVerseDto,
@@ -62,11 +62,22 @@ export default function BibleReaderWorkspace({
   const [selectedVerseNumber, setSelectedVerseNumber] = useState<number | null>(null);
   const [quickQuery, setQuickQuery] = useState<string>('');
 
-  // Sync selected verse when presentation clears or changes
+  const lastUserSelectTimeRef = useRef<{ verseNumber: number; time: number } | null>(null);
+  const clickTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Sync selected verse when presentation clears or changes (ignoring stale bounces right after user click)
   useEffect(() => {
     if (activeVerseNumber === null) {
       setSelectedVerseNumber(null);
     } else if (typeof activeVerseNumber === 'number') {
+      if (
+        lastUserSelectTimeRef.current &&
+        Date.now() - lastUserSelectTimeRef.current.time < 800 &&
+        activeVerseNumber !== lastUserSelectTimeRef.current.verseNumber
+      ) {
+        // Stale update from in-flight IPC / previous slide; keep operator selection intact
+        return;
+      }
       setSelectedVerseNumber(activeVerseNumber);
     }
   }, [activeVerseNumber]);
@@ -236,6 +247,7 @@ export default function BibleReaderWorkspace({
 
     const parsed = await window.scriptureStudioApi.search.parseReference({ query: quickQuery });
     if (parsed.isValid && parsed.reference) {
+      (document.activeElement as HTMLElement)?.blur();
       const targetBook = books.find(
         (b) =>
           b.name.toLowerCase() === parsed.reference!.bookName?.toLowerCase() ||
@@ -395,16 +407,34 @@ export default function BibleReaderWorkspace({
                 id={`verse-${v.verseNumber}`}
                 key={v.id}
                 onClick={() => {
+                  (document.activeElement as HTMLElement)?.blur();
+                  lastUserSelectTimeRef.current = { verseNumber: v.verseNumber, time: Date.now() };
                   setSelectedVerseNumber(v.verseNumber);
-                  onSelectVerse(
-                    selectedVersionId,
-                    selectedBook!.id,
-                    selectedChapter,
-                    v.verseNumber,
-                    secondaryVersionId || undefined
-                  );
+
+                  if (clickTimerRef.current) {
+                    clearTimeout(clickTimerRef.current);
+                  }
+
+                  // 200ms debounce allows double-click to cancel intermediate single-click preview IPC
+                  clickTimerRef.current = setTimeout(() => {
+                    onSelectVerse(
+                      selectedVersionId,
+                      selectedBook!.id,
+                      selectedChapter,
+                      v.verseNumber,
+                      secondaryVersionId || undefined
+                    );
+                    clickTimerRef.current = null;
+                  }, 200);
                 }}
-                onDoubleClick={() => {
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  (document.activeElement as HTMLElement)?.blur();
+                  if (clickTimerRef.current) {
+                    clearTimeout(clickTimerRef.current);
+                    clickTimerRef.current = null;
+                  }
+                  lastUserSelectTimeRef.current = { verseNumber: v.verseNumber, time: Date.now() };
                   setSelectedVerseNumber(v.verseNumber);
                   onDoubleSelectVerse(
                     selectedVersionId,

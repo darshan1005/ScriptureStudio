@@ -7,6 +7,7 @@ import {
   GetVerseRangeRequest,
   DownloadBibleVersionRequest,
   DownloadBibleProgressEvent,
+  getTeluguBookName,
 } from '@scripture-studio/shared-types';
 import { BibleRepository, DatabaseClient } from '@scripture-studio/database';
 import { CANONICAL_BOOKS } from '@scripture-studio/bible-engine';
@@ -615,11 +616,21 @@ function seedInitialScriptureData(repo: BibleRepository): void {
       versionId: 'tel',
       bookOrder: b.order,
       testament: b.testament,
-      name: b.name,
+      name: getTeluguBookName(b.order) || b.name,
       abbreviation: b.abbreviation,
       chapterCount: b.chapterCount,
     }));
     repo.insertBooks(telBooks);
+  } else {
+    // Ensure book names in database are localized in Telugu for TEL version
+    for (const b of CANONICAL_BOOKS) {
+      const telName = getTeluguBookName(b.order);
+      if (telName) {
+        (repo as any).db.prepare(
+          "UPDATE bible_books SET name = ? WHERE version_id = 'tel' AND book_order = ?"
+        ).run(telName, b.order);
+      }
+    }
   }
 
   const telGen1Count = (repo as any).db.prepare(
