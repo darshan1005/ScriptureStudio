@@ -199,7 +199,7 @@ export const ThemeEditorWorkspace: React.FC<ThemeEditorWorkspaceProps> = ({
     const exportPayload = {
       ...selectedTheme,
       exportedAt: new Date().toISOString(),
-      appVersion: '1.4.0',
+      appVersion: '1.5.0',
       type: 'scripture-studio-theme',
     };
     const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(exportPayload, null, 2));
@@ -661,17 +661,17 @@ export const ThemeEditorWorkspace: React.FC<ThemeEditorWorkspaceProps> = ({
                       verses: [{ verseNumber: 16, text: cleanScriptureText(primaryText) }],
                       multiVersionSlots: isDualPreview
                         ? [
-                            {
-                              versionAbbreviation: primaryAbbr,
-                              versionName: primaryVersionName,
-                              text: cleanScriptureText(primaryText),
-                            },
-                            {
-                              versionAbbreviation: secondaryAbbr,
-                              versionName: secondaryVersionName,
-                              text: cleanScriptureText(secondaryText),
-                            },
-                          ]
+                          {
+                            versionAbbreviation: primaryAbbr,
+                            versionName: primaryVersionName,
+                            text: cleanScriptureText(primaryText),
+                          },
+                          {
+                            versionAbbreviation: secondaryAbbr,
+                            versionName: secondaryVersionName,
+                            text: cleanScriptureText(secondaryText),
+                          },
+                        ]
                         : undefined,
                     };
 
