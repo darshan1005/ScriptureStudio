@@ -12,11 +12,7 @@ interface PreviewPaneProps {
   onPrimaryVersionChange?: (versionId: string) => void;
   onSecondaryVersionChange?: (versionId: string) => void;
   onSwapTranslations?: () => void;
-  onTakeLive: () => void;
-  onNextVerse?: () => void;
-  onPrevVerse?: () => void;
-  onFreezeToggle?: () => void;
-  onHideToggle?: () => void;
+  historyNode?: React.ReactNode;
 }
 
 export default function PreviewPane({
@@ -28,15 +24,9 @@ export default function PreviewPane({
   onPrimaryVersionChange,
   onSecondaryVersionChange,
   onSwapTranslations,
-  onTakeLive,
-  onNextVerse,
-  onPrevVerse,
-  onFreezeToggle,
-  onHideToggle,
+  historyNode,
 }: PreviewPaneProps): React.JSX.Element {
   const slide = state?.previewSlide;
-  const isFrozen = state?.isFrozen || false;
-  const isVisible = state?.isVisible !== false;
 
   const previewCanvasRef = useRef<HTMLDivElement>(null);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
@@ -339,122 +329,12 @@ export default function PreviewPane({
         </div>
       </div>
 
-      {/* Quick Verse Navigation, Broadcast Output Controls & Take Live */}
-      <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-        {/* Row 1: Verse Navigation */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-          <button
-            className="btn-secondary"
-            style={{
-              padding: '0.65rem 0.4rem',
-              fontSize: '0.85rem',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '4px',
-              opacity: !slide ? 0.45 : 1,
-              cursor: !slide ? 'not-allowed' : 'pointer',
-            }}
-            onClick={onPrevVerse}
-            disabled={!slide}
-            title={slide ? 'Previous Verse (Arrow Left / Arrow Up / PageUp)' : 'No scripture staged'}
-          >
-            <MaterialIcon name="chevron_left" size={18} />
-            <span>Prev Verse (←)</span>
-          </button>
-
-          <button
-            className="btn-secondary"
-            style={{
-              padding: '0.65rem 0.4rem',
-              fontSize: '0.85rem',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '4px',
-              opacity: !slide ? 0.45 : 1,
-              cursor: !slide ? 'not-allowed' : 'pointer',
-            }}
-            onClick={onNextVerse}
-            disabled={!slide}
-            title={slide ? 'Next Verse (Arrow Right / Arrow Down / PageDown / Space)' : 'No scripture staged'}
-          >
-            <span>Next Verse (→)</span>
-            <MaterialIcon name="chevron_right" size={18} />
-          </button>
+      {/* History Panel (Below Translations) */}
+      {historyNode && (
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          {historyNode}
         </div>
-
-        {/* Row 2: Freeze & Hide Broadcast Output Modifiers */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-          <button
-            type="button"
-            className={`btn-freeze ${isFrozen ? 'active' : ''}`}
-            onClick={onFreezeToggle}
-            style={{
-              padding: '0.6rem 0.4rem',
-              fontSize: '0.82rem',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.35rem',
-              cursor: 'pointer',
-              borderRadius: '6px',
-            }}
-            title="Freeze display on current frame (F9)"
-          >
-            <MaterialIcon name="ac_unit" size={17} />
-            <span>{isFrozen ? 'UNFREEZE (F9)' : 'FREEZE (F9)'}</span>
-          </button>
-
-          <button
-            type="button"
-            className={!isVisible ? 'btn-primary' : 'btn-secondary'}
-            onClick={onHideToggle}
-            style={{
-              padding: '0.6rem 0.4rem',
-              fontSize: '0.82rem',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.35rem',
-              backgroundColor: !isVisible ? '#D97706' : undefined,
-              borderColor: !isVisible ? '#F59E0B' : undefined,
-              color: !isVisible ? '#FFFFFF' : undefined,
-              boxShadow: !isVisible ? '0 0 10px rgba(245, 158, 11, 0.4)' : undefined,
-              cursor: 'pointer',
-              borderRadius: '6px',
-            }}
-            title={isVisible ? 'Hide output screen to black (F10)' : 'Unhide output screen back to live (F10)'}
-          >
-            <MaterialIcon name={isVisible ? 'visibility_off' : 'visibility'} size={17} />
-            <span>{isVisible ? 'HIDE (F10)' : 'UNHIDE (F10)'}</span>
-          </button>
-        </div>
-
-        {/* Row 3: Take Live */}
-        <button
-          className="btn-primary"
-          style={{
-            width: '100%',
-            padding: '0.75rem',
-            fontSize: '1rem',
-            fontWeight: 800,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '0.45rem',
-          }}
-          onClick={onTakeLive}
-          disabled={!slide}
-        >
-          <MaterialIcon name="bolt" size={20} />
-          <span>TAKE LIVE (F12)</span>
-        </button>
-      </div>
+      )}
     </div>
   );
 }

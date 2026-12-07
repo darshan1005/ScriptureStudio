@@ -1,5 +1,5 @@
 import { DatabaseClient } from '@scripture-studio/database';
-import { parseScriptureReference } from '@scripture-studio/bible-engine';
+import { findCanonicalBook, parseScriptureReference } from '@scripture-studio/bible-engine';
 import {
   ParsedReferenceResult,
   SearchFullTextRequest,
@@ -35,14 +35,15 @@ export class ScriptureSearchService {
       const db = this.dbClient.rawDb;
       const ref = parsed.reference;
       const cleanBook = ref.bookId.replace(/^kjv_/, '');
+      const canonicalOrder = findCanonicalBook(ref.bookName || cleanBook)?.order ?? -1;
 
       const row = db.prepare(`
         SELECT MAX(bv.verse_number) as max_v
         FROM bible_verses bv
         JOIN bible_books bb ON bv.book_id = bb.id AND bv.version_id = bb.version_id
         WHERE bv.chapter_number = ?
-          AND (bv.book_id = ? OR bb.name LIKE ? OR bb.abbreviation LIKE ? OR bb.normalized_name LIKE ?)
-      `).get(ref.chapterNumber, ref.bookId, `%${cleanBook}%`, `%${cleanBook}%`, `%${cleanBook}%`) as { max_v?: number } | undefined;
+          AND (bb.book_order = ? OR bv.book_id = ? OR bb.name LIKE ? OR bb.abbreviation LIKE ? OR bb.normalized_name LIKE ?)
+      `).get(ref.chapterNumber, canonicalOrder, ref.bookId, `%${cleanBook}%`, `%${cleanBook}%`, `%${cleanBook}%`) as { max_v?: number } | undefined;
 
       if (row && row.max_v && row.max_v > 0) {
         const maxVerse = row.max_v;
@@ -216,7 +217,7 @@ export class ScriptureSearchService {
     // 2. Multi-term Keyword Matching (with Stop-Word awareness and root-stem matching)
     const rawTerms = rawQuery
       .split(/[\s,;:.!?—\-]+/)
-      .map((t) => t.replace(/[^a-zA-Z0-9]/g, ''))
+      .map((t) => t.replace(/[^\p{L}\p{M}\p{N}]/gu, ''))
       .filter(Boolean);
 
     if (rawTerms.length === 0) {
@@ -365,6 +366,7 @@ export class ScriptureSearchService {
     const db = this.dbClient.rawDb;
     const end = endVerse || startVerse;
     const cleanBook = bookId.replace(/^kjv_/, '');
+    const canonicalOrder = findCanonicalBook(cleanBook)?.order ?? -1;
 
     const rows = db.prepare(`
       SELECT 
@@ -380,9 +382,9 @@ export class ScriptureSearchService {
       JOIN bible_books bb ON bv.book_id = bb.id AND bv.version_id = bb.version_id
       JOIN bible_versions ver ON bv.version_id = ver.id
       WHERE bv.version_id = ? AND bv.chapter_number = ? AND bv.verse_number BETWEEN ? AND ?
-      AND (bv.book_id = ? OR bb.name LIKE ? OR bb.abbreviation LIKE ? OR bb.normalized_name LIKE ?)
+      AND (bb.book_order = ? OR bv.book_id = ? OR bb.name LIKE ? OR bb.abbreviation LIKE ? OR bb.normalized_name LIKE ?)
       ORDER BY bv.verse_number ASC
-    `).all(versionId, chapter, startVerse, end, bookId, `%${cleanBook}%`, `%${cleanBook}%`, `%${cleanBook}%`) as any[];
+    `).all(versionId, chapter, startVerse, end, canonicalOrder, bookId, `%${cleanBook}%`, `%${cleanBook}%`, `%${cleanBook}%`) as any[];
 
     const results: SearchFullTextResultItem[] = rows.map((r) => ({
       verseId: r.verse_id,

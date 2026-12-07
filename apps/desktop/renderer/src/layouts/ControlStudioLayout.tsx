@@ -20,7 +20,7 @@ import PreviewPane from '../components/PreviewPane.js';
 import TransportBar from '../components/TransportBar.js';
 import { MaterialIcon } from '../components/MaterialIcon.js';
 
-type SidebarTab = 'bible' | 'search' | 'programs' | 'themes' | 'history';
+type SidebarTab = 'bible' | 'search' | 'programs' | 'themes';
 
 export default function ControlStudioLayout(): React.JSX.Element {
   const [activeTab, setActiveTab] = useState<SidebarTab>('bible');
@@ -34,6 +34,8 @@ export default function ControlStudioLayout(): React.JSX.Element {
   const [isOutputOpen, setIsOutputOpen] = useState<boolean>(false);
   const [isDownloaderOpen, setIsDownloaderOpen] = useState<boolean>(false);
   const [refreshCounter, setRefreshCounter] = useState<number>(0);
+  const [programRefreshCounter, setProgramRefreshCounter] = useState<number>(0);
+  const [focusProgramId, setFocusProgramId] = useState<string | null>(null);
   const [isReloading, setIsReloading] = useState<boolean>(false);
   const [displays, setDisplays] = useState<DisplayDto[]>([]);
   const [selectedAudienceDisplayId, setSelectedAudienceDisplayId] = useState<string>('');
@@ -885,7 +887,6 @@ export default function ControlStudioLayout(): React.JSX.Element {
             { id: 'search', label: 'Search Bible', icon: 'search', hotkey: 'F6' },
             { id: 'programs', label: 'Programs', icon: 'playlist_play' },
             { id: 'themes', label: 'Theme Styler', icon: 'palette' },
-            { id: 'history', label: 'History Log', icon: 'history' },
           ].map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -1034,6 +1035,9 @@ export default function ControlStudioLayout(): React.JSX.Element {
               onTakeLiveItem={handleTakeLiveProgramItem}
               onOpenInReader={handleOpenInReader}
               presentationState={state}
+              refreshKey={programRefreshCounter}
+              focusProgramId={focusProgramId}
+              isActive={activeTab === 'programs'}
             />
           </div>
 
@@ -1055,19 +1059,9 @@ export default function ControlStudioLayout(): React.JSX.Element {
               versions={versions}
             />
           </div>
-
-          <div style={{ display: activeTab === 'history' ? 'flex' : 'none', height: '100%', flexDirection: 'column' }}>
-            <HistoryWorkspace
-              secondaryVersionId={secondaryVersionId}
-              onSecondaryVersionChange={handleSecondaryVersionChange}
-              onRecallLive={handleRecallLive}
-              onRecallPreview={handleRecallPreview}
-              lastUpdatedTimestamp={state?.lastUpdatedTimestamp}
-            />
-          </div>
         </main>
 
-        {/* Right Panel: Preview & Control */}
+        {/* Right Panel: Preview, Translations, History & Live Controls */}
         <section
           style={{
             width: '420px',
@@ -1076,6 +1070,8 @@ export default function ControlStudioLayout(): React.JSX.Element {
             padding: '1rem',
             display: 'flex',
             flexDirection: 'column',
+            minHeight: 0,
+            overflow: 'hidden',
           }}
         >
           <PreviewPane
@@ -1087,11 +1083,20 @@ export default function ControlStudioLayout(): React.JSX.Element {
             onPrimaryVersionChange={handlePrimaryVersionChange}
             onSecondaryVersionChange={handleSecondaryVersionChange}
             onSwapTranslations={handleSwapTranslations}
-            onTakeLive={handleTakeLive}
-            onNextVerse={handleNextVerse}
-            onPrevVerse={handlePrevVerse}
-            onFreezeToggle={handleFreezeToggle}
-            onHideToggle={handleHideToggle}
+            historyNode={
+              <HistoryWorkspace
+                secondaryVersionId={secondaryVersionId}
+                onSecondaryVersionChange={handleSecondaryVersionChange}
+                onRecallLive={handleRecallLive}
+                onRecallPreview={handleRecallPreview}
+                onOpenInReader={handleOpenInReader}
+                lastUpdatedTimestamp={state?.lastUpdatedTimestamp}
+                onProgramsUpdated={(programId) => {
+                  setFocusProgramId(programId);
+                  setProgramRefreshCounter((prev) => prev + 1);
+                }}
+              />
+            }
           />
         </section>
       </div>
@@ -1099,6 +1104,11 @@ export default function ControlStudioLayout(): React.JSX.Element {
       {/* Bottom Transport Bar */}
       <TransportBar
         state={state}
+        onTakeLive={handleTakeLive}
+        onNextVerse={handleNextVerse}
+        onPrevVerse={handlePrevVerse}
+        onFreezeToggle={handleFreezeToggle}
+        onHideToggle={handleHideToggle}
       />
 
       {/* In-App Translation Downloader Modal */}

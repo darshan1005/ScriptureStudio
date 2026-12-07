@@ -3,7 +3,9 @@ import {
   BibleBookDto,
   BibleVerseDto,
   ScriptureReference,
+  findBookTranslation,
 } from '@scripture-studio/shared-types';
+import { MaterialIcon } from './MaterialIcon.js';
 
 interface BibleReaderWorkspaceProps {
   onSelectVerse: (
@@ -61,6 +63,8 @@ export default function BibleReaderWorkspace({
   const [secondaryVerses, setSecondaryVerses] = useState<Map<number, string>>(new Map());
   const [selectedVerseNumber, setSelectedVerseNumber] = useState<number | null>(null);
   const [quickQuery, setQuickQuery] = useState<string>('');
+  const [quickError, setQuickError] = useState<string>('');
+  const autoSearchTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const lastUserSelectTimeRef = useRef<{ verseNumber: number; time: number } | null>(null);
   const clickTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -82,13 +86,26 @@ export default function BibleReaderWorkspace({
     }
   }, [activeVerseNumber]);
 
-  // Smooth scroll to active verse when verse or chapter list updates
+  // Smooth scroll to active verse when verse, chapter, or parallel translation updates
   useEffect(() => {
     if (typeof selectedVerseNumber === 'number' && verses.length > 0) {
-      const el = document.getElementById(`verse-${selectedVerseNumber}`);
-      el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const isDirectClick =
+        lastUserSelectTimeRef.current &&
+        Date.now() - lastUserSelectTimeRef.current.time < 300 &&
+        lastUserSelectTimeRef.current.verseNumber === selectedVerseNumber;
+
+      const timer = setTimeout(() => {
+        const el = document.getElementById(`verse-${selectedVerseNumber}`);
+        el?.scrollIntoView({
+          behavior: 'smooth',
+          block: isDirectClick ? 'nearest' : 'center',
+        });
+      }, 60);
+
+      return () => clearTimeout(timer);
     }
-  }, [selectedVerseNumber, verses]);
+    return undefined;
+  }, [selectedVerseNumber, verses, secondaryVerses]);
 
   // Sync book & chapter if presentation navigates or recalls from history
   useEffect(() => {
@@ -241,20 +258,39 @@ export default function BibleReaderWorkspace({
     }
   }, [selectedBook, selectedChapter, secondaryVersionId, selectedVersionId]);
 
-  const handleQuickSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!window.scriptureStudioApi) return;
+  const executeQuickSearch = async (rawQuery: string, isAuto: boolean) => {
+    const trimmed = rawQuery.trim();
+    if (!trimmed || !window.scriptureStudioApi) return;
 
-    const parsed = await window.scriptureStudioApi.search.parseReference({ query: quickQuery });
+    if (!isAuto) {
+      setQuickError('');
+    }
+
+    // If user typed just a book name or shortcut (e.g. "1 pt", "lm", "lemntations"), default to 1:1
+    const hasChapterOrVerse = /\d+\s*$/.test(trimmed);
+    const queryToParse = hasChapterOrVerse ? trimmed : `${trimmed} 1:1`;
+
+    const parsed = await window.scriptureStudioApi.search.parseReference({ query: queryToParse });
     if (parsed.isValid && parsed.reference) {
-      (document.activeElement as HTMLElement)?.blur();
+      if (!isAuto) {
+        (document.activeElement as HTMLElement)?.blur();
+      }
+      const translation = findBookTranslation(parsed.reference.bookName || parsed.reference.bookId || '');
+      const cleanRefAbbr = parsed.reference.bookId?.includes('_')
+        ? parsed.reference.bookId.split('_').slice(1).join('_').toLowerCase()
+        : parsed.reference.bookId?.toLowerCase();
+
       const targetBook = books.find(
         (b) =>
+          (translation && b.bookOrder === translation.order) ||
           b.name.toLowerCase() === parsed.reference!.bookName?.toLowerCase() ||
-          b.abbreviation.toLowerCase() === parsed.reference!.bookName?.toLowerCase()
+          b.abbreviation.toLowerCase() === parsed.reference!.bookName?.toLowerCase() ||
+          (cleanRefAbbr && b.abbreviation.toLowerCase() === cleanRefAbbr) ||
+          (cleanRefAbbr && b.id.toLowerCase().endsWith(`_${cleanRefAbbr}`))
       );
 
       if (targetBook) {
+        setQuickError('');
         setSelectedBook(targetBook);
         setSelectedChapter(parsed.reference.chapterNumber);
         setSelectedVerseNumber(parsed.reference.startVerse);
@@ -269,8 +305,42 @@ export default function BibleReaderWorkspace({
           const el = document.getElementById(`verse-${parsed.reference!.startVerse}`);
           el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 100);
+      } else if (!isAuto) {
+        setQuickError(`Book "${parsed.reference.bookName}" not found in current version.`);
       }
+    } else if (!isAuto) {
+      setQuickError(parsed.error || `Could not find "${trimmed}". Try "1 pt 1 1" or "lm 1 1".`);
     }
+  };
+
+  // Pure Auto-Search when valid reference/book is entered (220ms debounce)
+  useEffect(() => {
+    if (autoSearchTimerRef.current) {
+      clearTimeout(autoSearchTimerRef.current);
+    }
+    const trimmed = quickQuery.trim();
+    if (!trimmed) {
+      setQuickError('');
+      return;
+    }
+
+    autoSearchTimerRef.current = setTimeout(() => {
+      executeQuickSearch(trimmed, true);
+    }, 220);
+
+    return () => {
+      if (autoSearchTimerRef.current) {
+        clearTimeout(autoSearchTimerRef.current);
+      }
+    };
+  }, [quickQuery]);
+
+  const handleQuickSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (autoSearchTimerRef.current) {
+      clearTimeout(autoSearchTimerRef.current);
+    }
+    await executeQuickSearch(quickQuery, false);
   };
 
   return (
@@ -297,18 +367,59 @@ export default function BibleReaderWorkspace({
           flexWrap: 'wrap',
         }}
       >
-        <form onSubmit={handleQuickSearch} style={{ display: 'flex', gap: '0.5rem', flex: 1, minWidth: '220px' }}>
+        <form onSubmit={handleQuickSearch} style={{ position: 'relative', display: 'flex', flex: 1, minWidth: '220px', alignItems: 'center' }}>
+          <span
+            style={{
+              position: 'absolute',
+              left: '12px',
+              color: 'var(--text-dim)',
+              display: 'flex',
+              alignItems: 'center',
+              pointerEvents: 'none',
+            }}
+          >
+            <MaterialIcon name="search" size={18} />
+          </span>
           <input
             type="text"
             value={quickQuery}
-            onChange={(e) => setQuickQuery(e.target.value)}
-            placeholder="Quick Reference (e.g. John 1:1, Gen 1, Ps 23)..."
-            style={{ flex: 1, minWidth: '180px' }}
+            onChange={(e) => {
+              setQuickQuery(e.target.value);
+              if (quickError) setQuickError('');
+            }}
+            placeholder="Quick Reference (e.g. John 1:1, 1 pt 1 1, lm 1 1, Gen 1)..."
+            style={{ width: '100%', paddingLeft: '2.2rem', paddingRight: '2.2rem', minWidth: '180px' }}
           />
-          <button type="submit" className="btn-secondary">
-            <span>Lookup</span>
-          </button>
+          {quickQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuickQuery('');
+                setQuickError('');
+              }}
+              style={{
+                position: 'absolute',
+                right: '10px',
+                background: 'none',
+                border: 'none',
+                color: 'var(--text-dim)',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 0,
+              }}
+              title="Clear search"
+            >
+              <MaterialIcon name="close" size={16} />
+            </button>
+          )}
         </form>
+        {quickError && (
+          <span style={{ fontSize: '0.78rem', color: '#FCA5A5', width: '100%' }}>
+            {quickError}
+          </span>
+        )}
       </div>
 
       {/* Navigation Strip: Book, Chapter, and Verse Dropdowns */}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BibleVersionDto, PresentationStateDto, ProgramDto, ProgramItemDto, ScriptureReference } from '@scripture-studio/shared-types';
+import { BibleVersionDto, PresentationStateDto, ProgramDto, ProgramItemDto, ScriptureReference, findBookTranslation } from '@scripture-studio/shared-types';
 import { MaterialIcon } from './MaterialIcon.js';
 
 interface ProgramEditorWorkspaceProps {
@@ -11,6 +11,9 @@ interface ProgramEditorWorkspaceProps {
   secondaryVersionId?: string;
   onSecondaryVersionChange?: (versionId: string) => void;
   presentationState?: PresentationStateDto | null;
+  refreshKey?: number;
+  focusProgramId?: string | null;
+  isActive?: boolean;
 }
 
 export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
@@ -20,6 +23,9 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
   primaryVersionId: propPrimaryVersionId,
   secondaryVersionId: propSecondaryVersionId,
   presentationState,
+  refreshKey,
+  focusProgramId,
+  isActive,
 }) => {
   const [programs, setPrograms] = useState<ProgramDto[]>([]);
   const [activeProgram, setActiveProgram] = useState<ProgramDto | null>(null);
@@ -43,6 +49,33 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
   // Item editing state
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editItemTitle, setEditItemTitle] = useState<string>('');
+
+  // Presets & .txt template export/import state
+  interface ProgramPreset {
+    id: string;
+    name: string;
+    description?: string;
+    savedAt: string;
+    items: ProgramItemDto[];
+  }
+  const PRESETS_STORAGE_KEY = 'scripture_studio_program_presets';
+  const [presets, setPresets] = useState<ProgramPreset[]>(() => {
+    try {
+      const raw = localStorage.getItem(PRESETS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const [isPresetsModalOpen, setIsPresetsModalOpen] = useState<boolean>(false);
+  const [programToast, setProgramToast] = useState<string | null>(null);
+
+  const showProgramToast = (msg: string) => {
+    setProgramToast(msg);
+    setTimeout(() => setProgramToast(null), 4000);
+  };
   const [editItemRef, setEditItemRef] = useState<string>('');
   const [editItemNotes, setEditItemNotes] = useState<string>('');
   const [editPrimaryVer, setEditPrimaryVer] = useState<string>('kjv');
@@ -258,13 +291,17 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
     });
   }, [activeProgram, selectedVersionId]);
 
-  const loadPrograms = async () => {
+  const loadPrograms = async (preferredProgramId?: string | null) => {
     if (window.scriptureStudioApi) {
       try {
         const res = await window.scriptureStudioApi.programs.list();
         setPrograms(res.programs || []);
         if (res.programs && res.programs.length > 0) {
           setActiveProgram((prev) => {
+            if (preferredProgramId) {
+              const target = res.programs.find((p) => p.id === preferredProgramId);
+              if (target) return target;
+            }
             if (prev) {
               const matched = res.programs.find((p) => p.id === prev.id);
               if (matched) return matched;
@@ -293,6 +330,18 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
       });
     }
   }, []);
+
+  useEffect(() => {
+    if (refreshKey && refreshKey > 0) {
+      loadPrograms(focusProgramId);
+    }
+  }, [refreshKey, focusProgramId]);
+
+  useEffect(() => {
+    if (isActive) {
+      loadPrograms();
+    }
+  }, [isActive]);
 
   const handleCreateProgram = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -343,6 +392,20 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
       const parsed = await window.scriptureStudioApi.search.parseReference({ query: refQuery });
       if (!parsed.isValid || !parsed.reference) {
         setInputError(parsed.error || `Could not parse "${refQuery}". Try "John 3:16" or "Romans 8:28".`);
+        return;
+      }
+
+      const getRefKey = (ref?: ScriptureReference): string | null => {
+        if (!ref) return null;
+        const trans = findBookTranslation(ref.bookName || ref.bookId || '');
+        const bookKey = trans ? String(trans.order) : (ref.bookName || ref.bookId || '').toLowerCase();
+        const endV = ref.endVerse ?? ref.startVerse;
+        return `${bookKey}:${ref.chapterNumber}:${ref.startVerse}-${endV}`;
+      };
+
+      const incomingKey = getRefKey(parsed.reference);
+      if (incomingKey && activeProgram.items.some((it) => getRefKey(it.reference) === incomingKey)) {
+        setInputError(`"${parsed.formattedDisplay}" is already in this program.`);
         return;
       }
 
@@ -484,6 +547,211 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
     setActiveProgram(sampleProg);
   };
 
+  const buildProgramTxtTemplate = (prog: { name: string; description?: string; items: ProgramItemDto[] }): string => {
+    const lines: string[] = [
+      '# Scripture Studio Program Template',
+      `# Program: ${prog.name}`,
+      ...(prog.description ? [`# Description: ${prog.description}`] : []),
+      '# Format: Reference | Custom Title (optional) | Notes (optional)',
+      '# Example: John 3:16 | Sermon Text | Congregational Reading',
+      '',
+    ];
+
+    for (const item of prog.items) {
+      if (!item.reference) continue;
+      const ref = item.reference;
+      const refStr = `${ref.bookName || ref.bookId} ${ref.chapterNumber}:${ref.startVerse}${
+        ref.endVerse && ref.endVerse !== ref.startVerse && ref.endVerse < 999 ? `-${ref.endVerse}` : ''
+      }`;
+      const parts = [refStr];
+      if (item.customTitle && item.customTitle.trim() !== refStr) {
+        parts.push(item.customTitle.trim());
+        if (item.notes?.trim()) {
+          parts.push(item.notes.trim());
+        }
+      } else if (item.notes?.trim()) {
+        parts.push('', item.notes.trim());
+      }
+      lines.push(parts.join(' | '));
+    }
+
+    return lines.join('\n') + '\n';
+  };
+
+  const downloadTxtFile = (filename: string, content: string) => {
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportProgramTxt = (prog: { name: string; description?: string; items: ProgramItemDto[] }) => {
+    const content = buildProgramTxtTemplate(prog);
+    const safeName = prog.name.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'program';
+    downloadTxtFile(`${safeName}.txt`, content);
+    showProgramToast(`Exported "${prog.name}" as ${safeName}.txt!`);
+  };
+
+  const handleDownloadBlankTxtTemplate = () => {
+    const blankContent = [
+      '# Scripture Studio Program Template',
+      '# Program: Sunday Morning Service',
+      '# Description: Custom Service Order',
+      '# Format: Reference | Custom Title (optional) | Notes (optional)',
+      '# Shortcuts like "1 pt 1 1", "lm 1-10", "John 3:16" are all supported!',
+      '',
+      'Psalms 100:1-5 | Call to Worship | Congregational Reading',
+      '1 Peter 1:1 | Opening Scripture',
+      'Romans 8:28 | Sermon Text | Main Verse',
+      '',
+    ].join('\n');
+    downloadTxtFile('scripture_program_template.txt', blankContent);
+    showProgramToast('Downloaded scripture_program_template.txt!');
+  };
+
+  const handleImportProgramTxt = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !window.scriptureStudioApi) return;
+
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      try {
+        const text = String(evt.target?.result || '');
+        const rawLines = text.split(/\r?\n/);
+
+        let progName = file.name.replace(/\.txt$/i, '').replace(/[_-]+/g, ' ').trim() || 'Imported Program';
+        let progDesc = 'Loaded from .txt template';
+        const parsedItems: ProgramItemDto[] = [];
+        const skippedLines: string[] = [];
+        const newProgId = `prog_${Date.now()}`;
+
+        for (const rawLine of rawLines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+
+          if (line.startsWith('#')) {
+            const nameMatch = line.match(/^#\s*Program\s*:\s*(.+)$/i);
+            if (nameMatch?.[1]) progName = nameMatch[1].trim();
+            const descMatch = line.match(/^#\s*Description\s*:\s*(.+)$/i);
+            if (descMatch?.[1]) progDesc = descMatch[1].trim();
+            continue;
+          }
+
+          const segments = line.split('|').map((s) => s.trim());
+          const refQuery = segments[0] || '';
+          const customTitle = segments[1] || '';
+          const notes = segments[2] || '';
+          if (!refQuery) continue;
+
+          const parsed = await window.scriptureStudioApi.search.parseReference({ query: refQuery });
+          if (!parsed.isValid || !parsed.reference) {
+            skippedLines.push(refQuery);
+            continue;
+          }
+
+          parsedItems.push({
+            id: `item_${Date.now()}_${parsedItems.length}_${Math.random().toString(36).slice(2, 6)}`,
+            programId: newProgId,
+            position: parsedItems.length,
+            itemType: 'SCRIPTURE',
+            reference: {
+              ...parsed.reference,
+              versionId: selectedVersionId,
+              secondaryVersionId: secondaryVersionId || undefined,
+            },
+            customTitle: customTitle || parsed.formattedDisplay,
+            notes,
+          });
+        }
+
+        if (parsedItems.length === 0) {
+          showProgramToast('No valid scripture references found in .txt file.');
+          return;
+        }
+
+        const loadedProgram: ProgramDto = {
+          id: newProgId,
+          name: progName,
+          description: progDesc,
+          items: parsedItems,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+
+        await window.scriptureStudioApi.programs.save({ program: loadedProgram });
+        await loadPrograms(loadedProgram.id);
+        const skipMsg = skippedLines.length > 0 ? ` (${skippedLines.length} skipped)` : '';
+        showProgramToast(`Loaded "${progName}" (${parsedItems.length} verses)${skipMsg}!`);
+      } catch (err) {
+        console.error('Failed to load .txt program:', err);
+        showProgramToast('Failed to load .txt program file.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleSaveAsPreset = () => {
+    if (!activeProgram) return;
+    const newPreset: ProgramPreset = {
+      id: `preset_${Date.now()}`,
+      name: activeProgram.name,
+      description: activeProgram.description,
+      savedAt: new Date().toISOString(),
+      items: activeProgram.items.map((it, idx) => ({ ...it, position: idx })),
+    };
+
+    const updated = [newPreset, ...presets.filter((p) => p.name.toLowerCase() !== activeProgram.name.toLowerCase())];
+    setPresets(updated);
+    try {
+      localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(updated));
+    } catch {}
+    showProgramToast(`Saved "${activeProgram.name}" as an offline preset!`);
+  };
+
+  const handleLoadPreset = async (preset: ProgramPreset) => {
+    if (!window.scriptureStudioApi) return;
+    const newProgId = `prog_${Date.now()}`;
+    const newProgram: ProgramDto = {
+      id: newProgId,
+      name: preset.name,
+      description: preset.description || 'Loaded from preset',
+      items: preset.items.map((it, idx) => ({
+        ...it,
+        id: `item_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        programId: newProgId,
+        position: idx,
+        reference: it.reference
+          ? {
+              ...it.reference,
+              versionId: it.reference.versionId || selectedVersionId,
+              secondaryVersionId: secondaryVersionId || it.reference.secondaryVersionId,
+            }
+          : undefined,
+      })),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    await window.scriptureStudioApi.programs.save({ program: newProgram });
+    await loadPrograms(newProgram.id);
+    setIsPresetsModalOpen(false);
+    showProgramToast(`Loaded preset "${preset.name}" (${newProgram.items.length} verses)!`);
+  };
+
+  const handleDeletePreset = (presetId: string) => {
+    const updated = presets.filter((p) => p.id !== presetId);
+    setPresets(updated);
+    try {
+      localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(updated));
+    } catch {}
+  };
+
   return (
     <div
       style={{
@@ -536,6 +804,52 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
               + Create
             </button>
           </form>
+
+          <div style={{ display: 'flex', gap: '0.4rem' }}>
+            <label
+              className="btn-secondary"
+              style={{
+                flex: 1,
+                padding: '0.35rem 0.5rem',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.3rem',
+                cursor: 'pointer',
+              }}
+              title="Load a custom program from a .txt template file"
+            >
+              <MaterialIcon name="file_open" size={15} color="#38BDF8" />
+              <span>Load .txt</span>
+              <input
+                type="file"
+                accept=".txt,text/plain"
+                style={{ display: 'none' }}
+                onChange={handleImportProgramTxt}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setIsPresetsModalOpen(true)}
+              style={{
+                flex: 1,
+                padding: '0.35rem 0.5rem',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.3rem',
+              }}
+              title="Load or manage saved program presets & .txt templates"
+            >
+              <MaterialIcon name="bookmarks" size={15} color="#F59E0B" />
+              <span>Presets ({presets.length})</span>
+            </button>
+          </div>
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
@@ -728,12 +1042,49 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
                 </span>
               </div>
 
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
                 <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={handleSaveAsPreset}
+                  style={{
+                    fontSize: '0.78rem',
+                    padding: '0.35rem 0.65rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    color: '#FBBF24',
+                    borderColor: 'rgba(245, 158, 11, 0.35)',
+                  }}
+                  title="Save this program as a reusable offline preset"
+                >
+                  <MaterialIcon name="bookmark_add" size={15} />
+                  <span>Save Preset</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => handleExportProgramTxt(activeProgram)}
+                  style={{
+                    fontSize: '0.78rem',
+                    padding: '0.35rem 0.65rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    color: '#38BDF8',
+                    borderColor: 'rgba(56, 189, 248, 0.35)',
+                  }}
+                  title="Export this program as a .txt template file"
+                >
+                  <MaterialIcon name="download" size={15} />
+                  <span>Export .txt</span>
+                </button>
+                <button
+                  type="button"
                   className="btn-secondary"
                   onClick={handleCreateSampleService}
                   style={{
-                    fontSize: '0.8rem',
+                    fontSize: '0.78rem',
                     padding: '0.35rem 0.65rem',
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -742,7 +1093,7 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
                   title="Add a sample service playlist"
                 >
                   <MaterialIcon name="auto_awesome" size={15} />
-                  <span>Template</span>
+                  <span>Sample</span>
                 </button>
               </div>
             </div>
@@ -1477,6 +1828,179 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
           </div>
         )}
       </div>
+
+      {/* Presets & .txt Templates Modal */}
+      {isPresetsModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(2, 6, 23, 0.78)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99990,
+            padding: '1rem',
+          }}
+          onClick={() => setIsPresetsModalOpen(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#0F172A',
+              border: '1px solid #334155',
+              borderRadius: '10px',
+              width: '100%',
+              maxWidth: '520px',
+              padding: '1.25rem',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.75)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.9rem',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <MaterialIcon name="bookmarks" size={20} color="#FBBF24" />
+                <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#F1F5F9' }}>
+                  Saved Program Presets & .txt Templates
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPresetsModalOpen(false)}
+                style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', display: 'flex' }}
+              >
+                <MaterialIcon name="close" size={20} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleDownloadBlankTxtTemplate}
+                style={{ fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#38BDF8' }}
+              >
+                <MaterialIcon name="description" size={16} />
+                <span>Download Blank .txt Template</span>
+              </button>
+              <label
+                className="btn-secondary"
+                style={{
+                  fontSize: '0.78rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  cursor: 'pointer',
+                  color: '#34D399',
+                }}
+              >
+                <MaterialIcon name="file_open" size={16} />
+                <span>Load Custom .txt File</span>
+                <input
+                  type="file"
+                  accept=".txt,text/plain"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    setIsPresetsModalOpen(false);
+                    handleImportProgramTxt(e);
+                  }}
+                />
+              </label>
+            </div>
+
+            <div style={{ maxHeight: '300px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {presets.length === 0 ? (
+                <div style={{ padding: '1.5rem', textAlign: 'center', color: '#94A3B8', fontSize: '0.85rem', backgroundColor: '#1E293B', borderRadius: '6px' }}>
+                  No saved presets yet. Open any playlist and click <b>Save Preset</b> to save it for offline reuse.
+                </div>
+              ) : (
+                presets.map((preset) => (
+                  <div
+                    key={preset.id}
+                    style={{
+                      padding: '0.65rem 0.85rem',
+                      backgroundColor: '#1E293B',
+                      border: '1px solid #334155',
+                      borderRadius: '6px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.75rem',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, color: '#F1F5F9', fontSize: '0.9rem' }}>
+                        {preset.name}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: '#94A3B8' }}>
+                        {preset.items.length} {preset.items.length === 1 ? 'verse' : 'verses'} • Saved {new Date(preset.savedAt).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => handleExportProgramTxt(preset)}
+                        title="Export preset as .txt"
+                        style={{ padding: '0.35rem 0.55rem', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                      >
+                        <MaterialIcon name="download" size={14} />
+                        <span>.txt</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => handleLoadPreset(preset)}
+                        style={{ padding: '0.35rem 0.7rem', fontSize: '0.76rem', fontWeight: 700 }}
+                      >
+                        Load
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => handleDeletePreset(preset.id)}
+                        title="Delete preset"
+                        style={{ padding: '0.35rem 0.45rem', color: '#EF4444', display: 'inline-flex', alignItems: 'center' }}
+                      >
+                        <MaterialIcon name="delete" size={15} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-Right Toast Notification */}
+      {programToast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            backgroundColor: '#065F46',
+            border: '1px solid #10B981',
+            color: '#ECFDF5',
+            padding: '0.65rem 1.25rem',
+            borderRadius: '8px',
+            fontSize: '0.85rem',
+            fontWeight: 600,
+            boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
+            zIndex: 99999,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.65rem',
+            pointerEvents: 'none',
+          }}
+        >
+          <MaterialIcon name="check_circle" size={18} color="#34D399" />
+          <span>{programToast}</span>
+        </div>
+      )}
     </div>
   );
 };

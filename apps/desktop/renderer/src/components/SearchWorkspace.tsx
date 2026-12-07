@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { BibleVersionDto, SearchFullTextResultItem, SearchScopeRange } from '@scripture-studio/shared-types';
+import { BibleVersionDto, SearchFullTextResultItem, SearchScopeRange, findBookTranslation } from '@scripture-studio/shared-types';
 import { MaterialIcon } from './MaterialIcon.js';
 
 interface SearchWorkspaceProps {
@@ -93,8 +93,10 @@ export const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
         const targetResults = results.slice(0, 40);
         await Promise.all(
           targetResults.map(async (r) => {
+            const translation = findBookTranslation(r.bookName);
             const secBook = secBooks.find(
               (b) =>
+                (translation && b.bookOrder === translation.order) ||
                 b.name.toLowerCase() === r.bookName.toLowerCase() ||
                 b.abbreviation.toLowerCase() === r.bookName.toLowerCase()
             );
@@ -277,17 +279,30 @@ export const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
           backgroundColor: 'var(--bg-card)',
         }}
       >
-        <form onSubmit={handleSubmit} style={{ display: 'flex', gap: '0.5rem', width: '100%' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', width: '100%' }}>
           <div style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
+            <span
+              style={{
+                position: 'absolute',
+                left: '12px',
+                color: isSearching ? 'var(--primary)' : 'var(--text-dim)',
+                display: 'flex',
+                alignItems: 'center',
+                pointerEvents: 'none',
+              }}
+            >
+              <MaterialIcon name={isSearching ? 'sync' : 'search'} size={18} />
+            </span>
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Type reference or keyword for instant auto-search (e.g. 'john 1:1', 'psalm 23', 'grace')..."
+              placeholder="Type reference or keyword for instant auto-search (e.g. '1 pt 1 1', 'lm 1 1', 'john 1:1', 'grace')..."
               style={{
                 width: '100%',
                 fontSize: '0.95rem',
-                paddingRight: '2rem',
+                paddingLeft: '2.2rem',
+                paddingRight: '2.2rem',
               }}
               autoFocus
             />
@@ -297,7 +312,7 @@ export const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                 onClick={() => setQuery('')}
                 style={{
                   position: 'absolute',
-                  right: '8px',
+                  right: '10px',
                   background: 'none',
                   border: 'none',
                   color: 'var(--text-dim)',
@@ -313,15 +328,6 @@ export const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
               </button>
             )}
           </div>
-          <button
-            type="submit"
-            className="btn-primary"
-            disabled={isSearching}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-          >
-            <MaterialIcon name={isSearching ? 'sync' : 'search'} size={17} />
-            <span>{isSearching ? 'Searching...' : 'Search'}</span>
-          </button>
         </form>
 
         {/* Search Options Panel (Range, Whole Words, Wildcards, Accent Sensitivity) */}
