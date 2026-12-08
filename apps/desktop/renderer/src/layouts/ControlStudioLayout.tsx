@@ -558,6 +558,7 @@ export default function ControlStudioLayout(): React.JSX.Element {
 
   const handleNextVerse = async () => {
     if (!state?.previewSlide && !state?.liveSlide) return;
+    setReaderNavReference(null);
     if (window.scriptureStudioApi) {
       await window.scriptureStudioApi.presentation.next();
       if (!isOutputOpen && state?.mode === 'LIVE') {
@@ -568,6 +569,7 @@ export default function ControlStudioLayout(): React.JSX.Element {
 
   const handlePrevVerse = async () => {
     if (!state?.previewSlide && !state?.liveSlide) return;
+    setReaderNavReference(null);
     if (window.scriptureStudioApi) {
       await window.scriptureStudioApi.presentation.prev();
       if (!isOutputOpen && state?.mode === 'LIVE') {
