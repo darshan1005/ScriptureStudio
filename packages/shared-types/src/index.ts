@@ -8,4 +8,5 @@ export * from './streaming.js';
 export * from './ipc.js';
 export * from './default-theme.js';
 export * from './bilingual-reference.js';
+export * from './program-template.js';
 

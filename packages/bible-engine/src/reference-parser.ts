@@ -13,7 +13,7 @@ function normalizeBookInput(raw: string): { clean: string; compact: string } {
   if (raw.includes('_')) {
     const afterUnderscore = raw.trim().split('_').slice(1).join('_').toLowerCase().trim();
     if (afterUnderscore) {
-      clean = afterUnderscore.replace(/[.\-]/g, ' ').replace(/\s+/g, ' ').trim();
+      clean = afterUnderscore.replace(/[.-]/g, ' ').replace(/\s+/g, ' ').trim();
     }
   }
 

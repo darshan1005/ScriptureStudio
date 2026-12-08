@@ -241,7 +241,7 @@ export const ThemeEditorWorkspace: React.FC<ThemeEditorWorkspaceProps> = ({
           onThemeUpdated(importedTheme);
           showSaveBanner(`Theme "${importedTheme.name}" imported and saved offline!`);
         }
-      } catch (err) {
+      } catch {
         alert('Failed to read theme file. Please ensure it is a valid JSON file.');
       }
       e.target.value = '';

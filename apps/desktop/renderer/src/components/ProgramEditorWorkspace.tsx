@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { BibleVersionDto, PresentationStateDto, ProgramDto, ProgramItemDto, ScriptureReference, findBookTranslation } from '@scripture-studio/shared-types';
+import {
+  BibleVersionDto,
+  PresentationStateDto,
+  ProgramDto,
+  ProgramItemDto,
+  ScriptureReference,
+  buildProgramTxtTemplate,
+  getCanonicalReferenceKey,
+  parseProgramTxtTemplate,
+} from '@scripture-studio/shared-types';
 import { MaterialIcon } from './MaterialIcon.js';
 
 interface ProgramEditorWorkspaceProps {
@@ -395,16 +404,8 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
         return;
       }
 
-      const getRefKey = (ref?: ScriptureReference): string | null => {
-        if (!ref) return null;
-        const trans = findBookTranslation(ref.bookName || ref.bookId || '');
-        const bookKey = trans ? String(trans.order) : (ref.bookName || ref.bookId || '').toLowerCase();
-        const endV = ref.endVerse ?? ref.startVerse;
-        return `${bookKey}:${ref.chapterNumber}:${ref.startVerse}-${endV}`;
-      };
-
-      const incomingKey = getRefKey(parsed.reference);
-      if (incomingKey && activeProgram.items.some((it) => getRefKey(it.reference) === incomingKey)) {
+      const incomingKey = getCanonicalReferenceKey(parsed.reference);
+      if (incomingKey && activeProgram.items.some((it) => getCanonicalReferenceKey(it.reference) === incomingKey)) {
         setInputError(`"${parsed.formattedDisplay}" is already in this program.`);
         return;
       }
@@ -547,37 +548,6 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
     setActiveProgram(sampleProg);
   };
 
-  const buildProgramTxtTemplate = (prog: { name: string; description?: string; items: ProgramItemDto[] }): string => {
-    const lines: string[] = [
-      '# Scripture Studio Program Template',
-      `# Program: ${prog.name}`,
-      ...(prog.description ? [`# Description: ${prog.description}`] : []),
-      '# Format: Reference | Custom Title (optional) | Notes (optional)',
-      '# Example: John 3:16 | Sermon Text | Congregational Reading',
-      '',
-    ];
-
-    for (const item of prog.items) {
-      if (!item.reference) continue;
-      const ref = item.reference;
-      const refStr = `${ref.bookName || ref.bookId} ${ref.chapterNumber}:${ref.startVerse}${
-        ref.endVerse && ref.endVerse !== ref.startVerse && ref.endVerse < 999 ? `-${ref.endVerse}` : ''
-      }`;
-      const parts = [refStr];
-      if (item.customTitle && item.customTitle.trim() !== refStr) {
-        parts.push(item.customTitle.trim());
-        if (item.notes?.trim()) {
-          parts.push(item.notes.trim());
-        }
-      } else if (item.notes?.trim()) {
-        parts.push('', item.notes.trim());
-      }
-      lines.push(parts.join(' | '));
-    }
-
-    return lines.join('\n') + '\n';
-  };
-
   const downloadTxtFile = (filename: string, content: string) => {
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -622,35 +592,16 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
     reader.onload = async (evt) => {
       try {
         const text = String(evt.target?.result || '');
-        const rawLines = text.split(/\r?\n/);
-
-        let progName = file.name.replace(/\.txt$/i, '').replace(/[_-]+/g, ' ').trim() || 'Imported Program';
-        let progDesc = 'Loaded from .txt template';
+        const fallbackName = file.name.replace(/\.txt$/i, '').replace(/[_-]+/g, ' ').trim() || 'Imported Program';
+        const template = parseProgramTxtTemplate(text, fallbackName);
         const parsedItems: ProgramItemDto[] = [];
         const skippedLines: string[] = [];
         const newProgId = `prog_${Date.now()}`;
 
-        for (const rawLine of rawLines) {
-          const line = rawLine.trim();
-          if (!line) continue;
-
-          if (line.startsWith('#')) {
-            const nameMatch = line.match(/^#\s*Program\s*:\s*(.+)$/i);
-            if (nameMatch?.[1]) progName = nameMatch[1].trim();
-            const descMatch = line.match(/^#\s*Description\s*:\s*(.+)$/i);
-            if (descMatch?.[1]) progDesc = descMatch[1].trim();
-            continue;
-          }
-
-          const segments = line.split('|').map((s) => s.trim());
-          const refQuery = segments[0] || '';
-          const customTitle = segments[1] || '';
-          const notes = segments[2] || '';
-          if (!refQuery) continue;
-
-          const parsed = await window.scriptureStudioApi.search.parseReference({ query: refQuery });
+        for (const entry of template.lines) {
+          const parsed = await window.scriptureStudioApi.search.parseReference({ query: entry.refQuery });
           if (!parsed.isValid || !parsed.reference) {
-            skippedLines.push(refQuery);
+            skippedLines.push(entry.refQuery);
             continue;
           }
 
@@ -664,8 +615,8 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
               versionId: selectedVersionId,
               secondaryVersionId: secondaryVersionId || undefined,
             },
-            customTitle: customTitle || parsed.formattedDisplay,
-            notes,
+            customTitle: entry.customTitle || parsed.formattedDisplay,
+            notes: entry.notes,
           });
         }
 
@@ -676,8 +627,8 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
 
         const loadedProgram: ProgramDto = {
           id: newProgId,
-          name: progName,
-          description: progDesc,
+          name: template.name,
+          description: template.description,
           items: parsedItems,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -686,7 +637,7 @@ export const ProgramEditorWorkspace: React.FC<ProgramEditorWorkspaceProps> = ({
         await window.scriptureStudioApi.programs.save({ program: loadedProgram });
         await loadPrograms(loadedProgram.id);
         const skipMsg = skippedLines.length > 0 ? ` (${skippedLines.length} skipped)` : '';
-        showProgramToast(`Loaded "${progName}" (${parsedItems.length} verses)${skipMsg}!`);
+        showProgramToast(`Loaded "${template.name}" (${parsedItems.length} verses)${skipMsg}!`);
       } catch (err) {
         console.error('Failed to load .txt program:', err);
         showProgramToast('Failed to load .txt program file.');

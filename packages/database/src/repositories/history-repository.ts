@@ -51,7 +51,7 @@ export class HistoryRepository {
         });
         deleteMany(idsToDelete);
       }
-    } catch (err) {
+    } catch {
       // Non-fatal if table is empty or locked
     }
   }

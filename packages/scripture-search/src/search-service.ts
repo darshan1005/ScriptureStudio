@@ -216,7 +216,7 @@ export class ScriptureSearchService {
 
     // 2. Multi-term Keyword Matching (with Stop-Word awareness and root-stem matching)
     const rawTerms = rawQuery
-      .split(/[\s,;:.!?—\-]+/)
+      .split(/[\s,;:.!?—-]+/)
       .map((t) => t.replace(/[^\p{L}\p{M}\p{N}]/gu, ''))
       .filter(Boolean);
 

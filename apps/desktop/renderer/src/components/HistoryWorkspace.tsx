@@ -5,7 +5,7 @@ import {
   ProgramDto,
   ProgramItemDto,
   ScriptureReference,
-  findBookTranslation,
+  getCanonicalReferenceKey,
 } from '@scripture-studio/shared-types';
 import { MaterialIcon } from './MaterialIcon.js';
 
@@ -161,16 +161,8 @@ export const HistoryWorkspace: React.FC<HistoryWorkspaceProps> = ({
         }
       }
 
-      const getCanonicalRefKey = (ref?: ScriptureReference): string | null => {
-        if (!ref) return null;
-        const trans = findBookTranslation(ref.bookName || ref.bookId || '');
-        const bookKey = trans ? String(trans.order) : (ref.bookName || ref.bookId || '').toLowerCase();
-        const endV = ref.endVerse ?? ref.startVerse;
-        return `${bookKey}:${ref.chapterNumber}:${ref.startVerse}-${endV}`;
-      };
-
       const existingKeys = new Set(
-        targetProgram.items.map((it) => getCanonicalRefKey(it.reference)).filter(Boolean) as string[]
+        targetProgram.items.map((it) => getCanonicalReferenceKey(it.reference)).filter(Boolean) as string[]
       );
 
       const baseTime = Date.now();
@@ -179,7 +171,7 @@ export const HistoryWorkspace: React.FC<HistoryWorkspaceProps> = ({
       let skippedCount = 0;
 
       for (const entry of entriesToAdd) {
-        const key = getCanonicalRefKey(entry.reference);
+        const key = getCanonicalReferenceKey(entry.reference);
         if (key && existingKeys.has(key)) {
           skippedCount++;
           continue;
