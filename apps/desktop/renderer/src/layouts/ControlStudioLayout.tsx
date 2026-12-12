@@ -293,7 +293,10 @@ export default function ControlStudioLayout(): React.JSX.Element {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const targetEl = e.target as HTMLElement | null;
-      const isInput = Boolean(targetEl && ['INPUT', 'TEXTAREA'].includes(targetEl.tagName));
+      const isInput = Boolean(
+        targetEl &&
+          (['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName) || targetEl.isContentEditable)
+      );
 
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -304,18 +307,49 @@ export default function ControlStudioLayout(): React.JSX.Element {
         return;
       }
 
+      if (e.key === 'F2' || e.key === 'F12') {
+        e.preventDefault();
+        if (isInput && targetEl) {
+          targetEl.blur();
+        }
+        handleTakeLive();
+        return;
+      }
+
       if (isInput) {
         if (e.key === 'Enter' && targetEl) {
           targetEl.blur();
           return;
         }
-        return; // Don't intercept arrow keys while operator is actively typing in an input
+        return; // Don't intercept arrow keys or single-letter shortcuts while operator is actively typing in an input
       }
 
-      if (e.key === 'F12') {
-        e.preventDefault();
-        handleTakeLive();
-      } else if (
+      const keyLower = e.key.toLowerCase();
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (keyLower === 'c') {
+          e.preventDefault();
+          toggleNavCollapse();
+          return;
+        } else if (keyLower === 'r') {
+          e.preventDefault();
+          setActiveTab('bible');
+          return;
+        } else if (keyLower === 's') {
+          e.preventDefault();
+          setActiveTab('search');
+          return;
+        } else if (keyLower === 't') {
+          e.preventDefault();
+          setActiveTab('themes');
+          return;
+        } else if (keyLower === 'p') {
+          e.preventDefault();
+          setActiveTab('programs');
+          return;
+        }
+      }
+
+      if (
         e.key === 'ArrowRight' ||
         e.key === 'ArrowDown' ||
         e.key === 'PageDown' ||
@@ -336,12 +370,6 @@ export default function ControlStudioLayout(): React.JSX.Element {
         e.preventDefault();
         setReaderNavReference(null);
         handlePrevVerse();
-      } else if (e.key === 'F5') {
-        e.preventDefault();
-        setActiveTab('bible');
-      } else if (e.key === 'F6') {
-        e.preventDefault();
-        setActiveTab('search');
       } else if (e.key === 'F9') {
         e.preventDefault();
         handleFreezeToggle();
@@ -853,7 +881,7 @@ export default function ControlStudioLayout(): React.JSX.Element {
               <button
                 type="button"
                 onClick={toggleNavCollapse}
-                title="Collapse Sidebar to Icons"
+                title="Collapse Sidebar to Icons (C)"
                 style={{
                   background: 'transparent',
                   border: '1px solid var(--border-color)',
@@ -885,10 +913,10 @@ export default function ControlStudioLayout(): React.JSX.Element {
 
           {/* Nav Items */}
           {[
-            { id: 'bible', label: 'Bible Reader', icon: 'menu_book', hotkey: 'F5' },
-            { id: 'search', label: 'Search Bible', icon: 'search', hotkey: 'F6' },
-            { id: 'programs', label: 'Programs', icon: 'playlist_play' },
-            { id: 'themes', label: 'Theme Styler', icon: 'palette' },
+            { id: 'bible', label: 'Bible Reader', icon: 'menu_book', hotkey: 'R' },
+            { id: 'search', label: 'Search Bible', icon: 'search', hotkey: 'S' },
+            { id: 'programs', label: 'Programs', icon: 'playlist_play', hotkey: 'P' },
+            { id: 'themes', label: 'Theme Styler', icon: 'palette', hotkey: 'T' },
           ].map((item) => {
             const isActive = activeTab === item.id;
             return (

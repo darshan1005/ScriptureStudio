@@ -215,6 +215,10 @@ export const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
       });
       setResults(res.results);
       setTotalCount(res.totalCount);
+      const firstResult = res.results[0];
+      if (firstResult) {
+        onStageResult(firstResult, secondaryVersionId || undefined);
+      }
     } catch (err) {
       console.error('Search error', err);
     } finally {
